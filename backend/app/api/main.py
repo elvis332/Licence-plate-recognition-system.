@@ -22,12 +22,12 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 
 load_dotenv()
-from . import storage  # noqa: E402 — environment loaded before DB path
-from .cameras import CameraManager  # noqa: E402
-from .recognition import Recognizer, RecognitionUnavailable, is_valid_plate, normalize_plate  # noqa: E402
+from .. import storage  # noqa: E402 — environment loaded before DB path
+from ..cameras import CameraManager  # noqa: E402
+from ..recognition import Recognizer, RecognitionUnavailable, is_valid_plate, normalize_plate  # noqa: E402
 
-ROOT = Path(__file__).resolve().parent.parent
-WEB = ROOT / "web"
+ROOT = Path(__file__).resolve().parents[3]
+WEB = ROOT / "frontend" / "dist"
 SESSION_COOKIE = "sander_lpr_session"
 SESSION_SECONDS = 12 * 60 * 60
 sessions: dict[str, tuple[float, str]] = {}
@@ -70,9 +70,9 @@ async def lifespan(app: FastAPI):
         cameras.shutdown()
 
 
-app = FastAPI(title="Sander Facility Engineering | License Plate Recognition", version="0.1.0",
+app = FastAPI(title="Sander Facility Engineering | License Plate Recognition", version="0.3.0",
               lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
-app.mount("/assets", StaticFiles(directory=WEB), name="assets")
+app.mount("/assets", StaticFiles(directory=WEB / "assets", check_dir=False), name="assets")
 
 
 @app.middleware("http")
@@ -373,6 +373,22 @@ def health():
     return {"service": "sander-lpr", "status": "ok", "mode": "OBSERVE_ONLY"}
 
 
+@app.get("/sander-logo.png")
+def company_logo():
+    logo = WEB / "sander-logo.png"
+    if not logo.is_file():
+        logo = ROOT / "frontend" / "public" / "sander-logo.png"
+    if not logo.is_file():
+        raise HTTPException(404, "Sander brand asset is not installed")
+    return FileResponse(logo, media_type="image/png")
+
+
 @app.get("/")
 def index():
-    return FileResponse(WEB / "index.html")
+    index_file = WEB / "index.html"
+    if not index_file.is_file():
+        return Response(
+            content="Frontend not built yet. Run: cd frontend; npm install; npm run build",
+            media_type="text/plain", status_code=503,
+        )
+    return FileResponse(index_file)

@@ -1,0 +1,64 @@
+# Sander Facility Access — Technical architecture
+
+## Same engineering conventions, separate system
+
+This project follows the **structure and deployment practices** of Sander Factory EMS:
+- React + Vite in \`frontend/\` (\`src/\`, \`public/\`, compiled \`dist/\`).
+- Python FastAPI at \`backend/app/api/main.py\`; start with \`python -m uvicorn backend.app.api.main:app\`.
+- Dedicated camera, OCR and persistence modules in \`backend/app/\`, not in a monolithic frontend.
+- \`scripts/serve_frontend.py\` serves built frontend and proxies \`/api\` to a loopback FastAPI service; dashboard uses **same-origin** requests.
+- \`tests/\` and GitHub Actions for both Python and frontend builds; developer PC builds the UI before a release.
+- \`docs/\` records architecture and IT handover decisions; \`sql/\` may be added only after DBA approval of a standalone SQL Server database.
+
+**Never reuse the EMS database, its credentials, its Windows services, or its network ports without explicit IT approval.** This is another application maintained by Facility Engineering.
+
+## Actual project layout
+
+\`\`\`text
+backend/
+  app/
+    api/main.py          API, authentication and service lifecycle
+    cameras.py           ordinary USB/RTSP camera acquisition and diagnostics
+    recognition.py       candidate plate OCR
+    storage.py           standalone local SQLite / future replaceable repository
+frontend/
+  src/
+    App.jsx              responsive EN / 繁體中文 dashboard
+    styles.css           design system
+    main.jsx             React entry
+  public/
+    sander-logo.png      copied from approved EMS asset, never imitated
+  dist/                  generated with npm run build on developer machine
+scripts/
+  start_local.ps1        one-command setup + launch on Windows
+  sync_branding.ps1      copy existing authorised company logo
+  serve_frontend.py      static UI + same-origin /api reverse proxy
+tests/                   integration tests
+docs/                    architecture and IT questions
+\`\`\`
+
+## Operational flow (observation-only)
+
+\`\`\`text
+USB / LAN IP camera -> OpenCV capture -> RapidOCR -> validation
+   -> observations with camera ID + ENTRY/EXIT/UNSPECIFIED
+   -> standalone authorization registry -> informational decision + timestamp
+   -> API -> React dashboard
+   X no controller output  X no auto-open  X no auto-close
+\`\`\`
+
+Two access points: B1 has an existing rolling shutter; FRONT needs a proposed barrier. **Neither is connected to the application.**
+
+## Server deployment principles to confirm with IT
+
+1. Local development: FastAPI bound to \`127.0.0.1:8000\`; built frontend at \`127.0.0.1:5173\`.
+2. IT deployment: dedicated \`LPR-API\` and \`LPR-Frontend\` Windows services, separate service identity, firewall scope and new paths/ports to be assigned.
+3. Production uses password/SSO, protected HTTPS access, users/roles, backups, and auditable configuration changes. The **local no-login setting MUST be disabled** before LAN deployment.
+4. Site's approved Sander logo comes from EMS \`frontend/public/sander-logo.png\`, copied by \`scripts/sync_branding.ps1\`.
+5. Keep UTC data timestamps with client presentation in Asia/Taipei; discuss separate event timestamp storage convention with IT before SQL Server migration.
+6. Gate operation, industrial controller selection, vehicle-loop/beam sensors, manual release, power-loss state and rolling shutter safety need independent sign-off before integrating hardware.
+7. No extra energy monitoring features; EMS and this software remain separate.
+
+## Real-world accuracy / commissioning
+
+This is not a verified Taiwan ANPR product. Measure day/night recognition against authorized, consented test plates; collect false matches, missed plates and recognition latency. Record camera angle, distance, illumination, glare, and approximate vehicle speed before specifying final hardware.

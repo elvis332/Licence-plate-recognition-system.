@@ -3,9 +3,9 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from fastapi.testclient import TestClient
 
-from backend import storage
-from backend.main import app
-from backend.recognition import is_valid_plate, normalize_plate
+from backend.app import storage
+from backend.app.api.main import app
+from backend.app.recognition import is_valid_plate, normalize_plate
 
 
 @pytest.fixture(autouse=True)
@@ -116,7 +116,7 @@ def test_current_rapidocr_result_format_without_model_inference(monkeypatch):
 
     import numpy as np
 
-    from backend.recognition import Recognizer
+    from backend.app.recognition import Recognizer
 
     class FakeEngine:
         def __call__(self, crop):
@@ -141,7 +141,7 @@ def test_maintained_rapidocr_is_importable():
 
 
 def test_directional_camera_event_and_safety_inventory():
-    from backend import storage
+    from backend.app import storage
     with TestClient(app) as client:
         csrf = client.post("/api/login", json={"password": "A-unique-test-password-for-CI"}).json()["csrf"]
         headers = {"x-csrf-token": csrf}
@@ -163,7 +163,7 @@ def test_directional_camera_event_and_safety_inventory():
 
 def test_old_database_migrates_without_losing_records(tmp_path, monkeypatch):
     import sqlite3
-    from backend import storage
+    from backend.app import storage
 
     old_file = tmp_path / "legacy.sqlite3"
     connection = sqlite3.connect(old_file)
