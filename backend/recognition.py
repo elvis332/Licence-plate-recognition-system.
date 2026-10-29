@@ -42,7 +42,8 @@ class Recognizer:
 
     def available(self) -> bool:
         try:
-            import rapidocr_onnxruntime  # noqa: F401
+            import rapidocr  # noqa: F401
+            import onnxruntime  # noqa: F401
             return True
         except ImportError:
             return False
@@ -50,7 +51,7 @@ class Recognizer:
     def _get_engine(self):
         if self._engine is None:
             try:
-                from rapidocr_onnxruntime import RapidOCR
+                from rapidocr import RapidOCR
             except ImportError as exc:
                 raise RecognitionUnavailable(
                     "OCR not installed; pip install -r requirements-ocr.txt"
@@ -91,18 +92,17 @@ class Recognizer:
             engine = self._get_engine()
             for crop in self._crops(frame):
                 try:
-                    results, _ = engine(cv2.cvtColor(crop, cv2.COLOR_BGR2RGB))
+                    # RapidOCR 3.x accepts OpenCV's BGR numpy array directly.
+                    result = engine(crop)
                 except Exception:
                     continue
-                if not results:
+                if result is None or result.txts is None:
                     continue
                 candidates = []
-                for item in results:
-                    if len(item) < 3:
-                        continue
-                    text, score = str(item[1]), float(item[2])
+                for text, score, box in zip(result.txts, result.scores, result.boxes):
+                    score = float(score)
                     if score >= .60:
-                        candidates.append((text, score, item[0]))
+                        candidates.append((str(text), score, box))
                 for text, score, _ in candidates:
                     plate = normalize_plate(text)
                     if is_valid_plate(plate) and score >= .70:

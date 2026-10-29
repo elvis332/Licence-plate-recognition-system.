@@ -1,2 +1,4 @@
 -r requirements.txt
-rapidocr-onnxruntime>=1.3,<2
+# Maintained package; former rapidocr_onnxruntime package is retired.
+rapidocr>=3.10,<4
+onnxruntime>=1.23,<2

@@ -12,27 +12,26 @@ A **standalone** local-first license plate recognition (LPR/ANPR) pilot for Sand
 - Register, edit, remove, enable/disable vehicles; per-zone access and optional expiry.
 - Configure ordinary **USB (camera index 0–10)** or **RTSP / HTTP(S)** IP video sources that the server can reach.
 - In-memory camera snapshots; automatic sampling with **two observations within 12 seconds** and **60-second per-plate deduplication** before logging live events.
-- Optional RapidOCR CPU model, OpenCV contour cropping, and supported plate format checks.
+- Optional maintained RapidOCR 3.x / ONNX Runtime CPU model, OpenCV contour cropping, and supported plate format checks.
 - Image upload test, authorization preview, live camera snapshots, history and dashboard counts.
 - Local SQLite, no camera images written to disk, logged events tagged LIVE or TEST, retention cleanup (30 days by default).
-- Password-protected sessions, CSRF checking, cookie protection and bounded login retries.
+- **Localhost-only pilot without a password by default**; optional password-protected sessions, CSRF checking, cookie protection and bounded login retries for later deployment.
 
 **Important limitations:** This is a genuine functional prototype, **not yet a production-grade Taiwan ANPR system**. OCR accuracy varies by camera angle, distance, motion blur, plate format, light and reflections. OpenCV contours are a first-stage heuristic, not a trained license plate detector. Some legal Taiwanese plate categories and special plates are not yet supported. No recognition benchmark or physical gate interface has been verified. It must remain observation-only during field testing.
 
 ## Quick start — Windows PowerShell
 
-Install **Python 3.11 or 3.12**. Open PowerShell in the repository root:
+Your installed **Python 3.13** is supported. Open PowerShell in the repository root:
 
 ~~~powershell
-py -3.11 -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install -r requirements-ocr.txt
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --upgrade pip
+.\.venv\Scripts\python.exe -m pip install -r requirements-ocr.txt
 Copy-Item .env.example .env
-notepad .env
-python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
+.\.venv\Scripts\python.exe -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
 ~~~
 
-Set **LPR_ADMIN_PASSWORD** in your new .env to a unique password of **at least 12 characters**. Then open **http://127.0.0.1:8000** in your browser. Never commit the real .env. If Python 3.11 is not installed, use an installed supported version and create the virtual environment accordingly.
+Open **http://127.0.0.1:8000** on the **same PC**. **There is no login for the local pilot.** No PowerShell activation script is required, so execution policy does not interfere. If you already created an older .env, you can keep it; local pilot access is the default. Keep the real .env out of GitHub. Do not use `--host 0.0.0.0` for this no-password mode.
 
 **Install without OCR**, for UI/camera/database work only:
 
@@ -44,7 +43,7 @@ The interface will state that OCR is unavailable and still allow camera previews
 
 ## Connect a normal camera
 
-1. Log in; go to **Cameras / 攝影機**, then **Add camera / 新增攝影機**.
+1. Open the local dashboard (no password in pilot mode); go to **Cameras / 攝影機**, then **Add camera / 新增攝影機**.
 2. Select B1 or FRONT. For a webcam directly connected to the PC running Python, enter **0** (or another detected index).
 3. For an existing IP camera, supply the video stream URL the **server machine** can access, e.g. **rtsp://192.168.1.50/stream**. The correct path depends on the camera model.
 4. Watch the live frame and status. If OCR is installed, test a clear still plate image before continuous recognition.
@@ -86,13 +85,13 @@ The system evaluates eligibility, not gate movement. Gate control will require a
 | POST /api/decisions/preview | Authorization-only simulation |
 | GET /api/health | Minimal health check |
 
-All authenticated write endpoints require **x-csrf-token**, obtained from login or /api/me. The browser UI manages this automatically. Session cookies use HttpOnly and SameSite=Strict; set **LPR_SECURE_COOKIES=true** behind HTTPS.
+In local passwordless mode, API access is allowed only from the loopback client. Once password mode is enabled, authenticated write endpoints require **x-csrf-token**, obtained from login or /api/me. The browser UI manages this automatically. Session cookies use HttpOnly and SameSite=Strict; set **LPR_SECURE_COOKIES=true** behind HTTPS.
 
 ## Privacy and deployment
 
 - Default event retention is **30 days** (configurable: 1–365). Images are processed transiently and are not archived. Denied plates are recorded, so access to logs should be restricted.
-- The default bind address is **127.0.0.1**; do not port-forward or publicly expose the server. For LAN use, deploy behind an authenticated **HTTPS reverse proxy** with network restrictions and secure cookies.
-- This pilot has one shared administrator and in-memory sessions. Add named users, role-based access, backups, audit of administrative changes, and formal data protection review before deployment to staff/public parking.
+- Run the no-password mode on **127.0.0.1 only**: authenticated APIs reject non-loopback clients in that mode. Do not port-forward or publicly expose the server, and do not run a reverse proxy that forwards remote clients as loopback while no-login mode is enabled. For LAN use, set `LPR_LOCAL_NO_AUTH=false`, configure `LPR_ADMIN_PASSWORD` (12+ characters), and deploy behind an authenticated **HTTPS reverse proxy** with network restrictions and secure cookies.
+- The local pilot has no login; optional password mode offers one shared administrator and in-memory sessions. Add named users, role-based access, backups, audit of administrative changes, and formal data protection review before deployment to staff/public parking.
 - Verify applicable Taiwan personal data rules, collection notices, purpose limitation, and retention with the facility operator.
 - Camera streams and OCR are processed locally. This project does not contact a cloud ANPR API.
 

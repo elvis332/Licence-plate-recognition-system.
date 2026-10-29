@@ -158,6 +158,6 @@ $("image-form").addEventListener("submit",async e=>{
   try{const r=await api("recognition/image",{method:"POST",body});output.textContent=r.matches.length?r.matches.map(m=>m.plate+" · "+m.decision+" · "+Math.round(m.confidence*100)+"%").join(" | "):(language==="zh"?"未偵測到符合格式的車牌":"No supported license plate detected");await refresh();}
   catch(err){output.textContent=err.message;}
 });
-(async()=>{try{const r=await api("me");csrf=r.csrf;$("login-overlay").classList.add("hidden");await refresh();}catch{showLogin();}})();
+(async()=>{try{const r=await api("me");csrf=r.csrf;$("login-overlay").classList.add("hidden");$("logout-btn").classList.toggle("hidden",!!r.local_no_auth);await refresh();}catch{showLogin();}})();
 setInterval(()=>{if(csrf)refresh();},7000);
 setInterval(()=>{if(csrf)updateFrames();},2500);

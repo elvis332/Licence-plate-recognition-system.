@@ -11,6 +11,7 @@ from backend.recognition import is_valid_plate, normalize_plate
 @pytest.fixture(autouse=True)
 def temporary_database(tmp_path, monkeypatch):
     monkeypatch.setenv("LPR_ADMIN_PASSWORD", "A-unique-test-password-for-CI")
+    monkeypatch.setenv("LPR_LOCAL_NO_AUTH", "false")
     monkeypatch.setattr(storage, "DB_PATH", tmp_path / "test.sqlite3")
     storage.init_db()
     yield
@@ -92,3 +93,46 @@ def test_camera_source_is_masked_and_disabled_cameras_do_not_open():
         assert result["status"] == "DISABLED"
         assert result["source_label"] == "RTSP • 192.168.1.100"
         assert client.get("/api/cameras").json()[0]["id"] == result["id"]
+
+
+def test_passwordless_mode_is_restricted_to_loopback(monkeypatch):
+    monkeypatch.setenv("LPR_LOCAL_NO_AUTH", "true")
+    # Starlette TestClient allows a custom socket peer for this security assertion.
+    with TestClient(app, client=("127.0.0.1", 12345), base_url="http://127.0.0.1") as client:
+        response = client.get("/api/me")
+        assert response.status_code == 200, response.text
+        assert response.json()["local_no_auth"] is True
+        response = client.post("/api/vehicles", json={"plate": "ABC1234", "owner": "Pilot", "zones": "B1"})
+        assert response.status_code == 201, response.text
+    with TestClient(app, client=("192.0.2.50", 12345), base_url="http://192.0.2.50") as client:
+        assert client.get("/api/me").status_code == 403
+        assert client.get("/api/vehicles").status_code == 403
+
+
+def test_current_rapidocr_result_format_without_model_inference(monkeypatch):
+    from types import SimpleNamespace
+
+    import numpy as np
+
+    from backend.recognition import Recognizer
+
+    class FakeEngine:
+        def __call__(self, crop):
+            assert crop.shape[-1] == 3
+            return SimpleNamespace(
+                txts=("ABC-1234",), scores=(0.96,),
+                boxes=(np.array([[0, 0], [90, 0], [90, 20], [0, 20]]),),
+            )
+
+    engine = Recognizer()
+    monkeypatch.setattr(engine, "_get_engine", lambda: FakeEngine())
+    matches = engine.recognize(np.zeros((80, 240, 3), dtype=np.uint8))
+    assert matches[0].plate == "ABC1234"
+    assert matches[0].confidence == 0.96
+
+
+def test_maintained_rapidocr_is_importable():
+    from rapidocr import RapidOCR
+    import onnxruntime
+    assert callable(RapidOCR)
+    assert onnxruntime is not None

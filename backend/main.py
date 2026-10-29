@@ -35,6 +35,19 @@ login_attempts: dict[str, list[float]] = {}
 recognizer = Recognizer()
 
 
+def local_passwordless_mode() -> bool:
+    """Pilot convenience ONLY; passwordless API access is permitted from loopback."""
+    return os.getenv("LPR_LOCAL_NO_AUTH", "true").strip().lower() in ("1", "yes", "true")
+
+
+def is_loopback_request(request: Request) -> bool:
+    import ipaddress
+    try:
+        return bool(request.client and ipaddress.ip_address(request.client.host).is_loopback)
+    except ValueError:
+        return False
+
+
 def record_plate(plate: str, zone: str, camera_id: int, confidence: float) -> None:
     storage.log_event(plate, zone, confidence, camera_id, "CAMERA")
 
@@ -45,7 +58,7 @@ cameras = CameraManager(recognizer, record_plate)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     password = os.getenv("LPR_ADMIN_PASSWORD", "")
-    if len(password) < 12 or password == "REPLACE_WITH_A_LONG_UNIQUE_PASSWORD":
+    if not local_passwordless_mode() and (len(password) < 12 or password == "REPLACE_WITH_A_LONG_UNIQUE_PASSWORD"):
         raise RuntimeError("Set LPR_ADMIN_PASSWORD to a unique password of 12+ characters in .env")
     storage.init_db()
     storage.purge_old_events()
@@ -78,6 +91,10 @@ async def add_security_headers(request: Request, call_next):
 
 
 def require_auth(request: Request) -> tuple[float, str]:
+    if local_passwordless_mode():
+        if not is_loopback_request(request):
+            raise HTTPException(403, "Passwordless pilot is restricted to localhost")
+        return (float("inf"), "local")
     token = request.cookies.get(SESSION_COOKIE, "")
     session = sessions.get(token) if token else None
     if not session or session[0] <= time.time():
@@ -97,6 +114,10 @@ class LoginIn(BaseModel):
 
 @app.post("/api/login")
 def login(data: LoginIn, request: Request):
+    if local_passwordless_mode():
+        if not is_loopback_request(request):
+            raise HTTPException(403, "Passwordless pilot is restricted to localhost")
+        return {"authenticated": True, "csrf": "local", "local_no_auth": True}
     remote = request.client.host if request.client else "unknown"
     now = time.time()
     history = [stamp for stamp in login_attempts.get(remote, []) if now - stamp < 600]
@@ -125,11 +146,14 @@ def login(data: LoginIn, request: Request):
 
 @app.get("/api/me")
 def me(session=Depends(require_auth)):
-    return {"authenticated": True, "csrf": session[1], "mode": "OBSERVE_ONLY"}
+    return {"authenticated": True, "csrf": session[1], "mode": "OBSERVE_ONLY",
+            "local_no_auth": local_passwordless_mode()}
 
 
 @app.post("/api/logout")
 def logout(request: Request, session=Depends(require_auth)):
+    if local_passwordless_mode():
+        return {"ok": True}
     sessions.pop(request.cookies.get(SESSION_COOKIE, ""), None)
     response = JSONResponse({"ok": True})
     response.delete_cookie(SESSION_COOKIE, path="/")
