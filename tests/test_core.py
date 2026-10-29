@@ -91,6 +91,8 @@ def test_camera_source_is_masked_and_disabled_cameras_do_not_open():
         assert "source" not in result
         assert "secret" not in str(result)
         assert result["status"] == "DISABLED"
+        assert result["direction"] == "UNSPECIFIED"
+        assert result["frame_age_seconds"] is None
         assert result["source_label"] == "RTSP • 192.168.1.100"
         assert client.get("/api/cameras").json()[0]["id"] == result["id"]
 
@@ -136,3 +138,47 @@ def test_maintained_rapidocr_is_importable():
     import onnxruntime
     assert callable(RapidOCR)
     assert onnxruntime is not None
+
+
+def test_directional_camera_event_and_safety_inventory():
+    from backend import storage
+    with TestClient(app) as client:
+        csrf = client.post("/api/login", json={"password": "A-unique-test-password-for-CI"}).json()["csrf"]
+        headers = {"x-csrf-token": csrf}
+        response = client.post("/api/cameras", headers=headers, json={
+            "name": "Front exit", "zone": "FRONT", "direction": "EXIT",
+            "source": "0", "enabled": False,
+        })
+        assert response.status_code == 201, response.text
+        record = response.json()
+        assert record["direction"] == "EXIT"
+        event = storage.log_event("ABC1234", "FRONT", .92, record["id"], "CAMERA", "EXIT")
+        assert event["direction"] == "EXIT"
+        assert client.get("/api/events").json()[0]["direction"] == "EXIT"
+        points = client.get("/api/access-points").json()
+        assert len(points) == 2
+        assert all(p["control_enabled"] is False for p in points)
+        assert client.post("/api/access-points", headers=headers).status_code == 405
+
+
+def test_old_database_migrates_without_losing_records(tmp_path, monkeypatch):
+    import sqlite3
+    from backend import storage
+
+    old_file = tmp_path / "legacy.sqlite3"
+    connection = sqlite3.connect(old_file)
+    connection.executescript("""
+        CREATE TABLE cameras (id INTEGER PRIMARY KEY, name TEXT, zone TEXT,
+            source TEXT, enabled INTEGER, created_at TEXT);
+        CREATE TABLE events (id INTEGER PRIMARY KEY, plate TEXT, camera_id INTEGER,
+            zone TEXT, decision TEXT, confidence REAL, source_kind TEXT, occurred_at TEXT);
+        INSERT INTO cameras VALUES (1,'B1','B1','0',0,'2026-10-01');
+        INSERT INTO events VALUES (1,'ABC1234',1,'B1','DENIED',0.82,'TEST','2026-10-01');
+    """)
+    connection.commit()
+    connection.close()
+    monkeypatch.setattr(storage, "DB_PATH", old_file)
+    storage.init_db()
+    assert storage.rows("SELECT direction FROM cameras")[0]["direction"] == "UNSPECIFIED"
+    assert storage.rows("SELECT direction FROM events")[0]["direction"] == "UNSPECIFIED"
+    assert storage.rows("SELECT plate FROM events")[0]["plate"] == "ABC1234"

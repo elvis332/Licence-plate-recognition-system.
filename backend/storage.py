@@ -48,6 +48,7 @@ def init_db() -> None:
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 name TEXT NOT NULL,
                 zone TEXT NOT NULL CHECK(zone IN ('B1','FRONT')),
+                direction TEXT NOT NULL DEFAULT 'UNSPECIFIED' CHECK(direction IN ('ENTRY','EXIT','UNSPECIFIED')),
                 source TEXT NOT NULL,
                 enabled INTEGER NOT NULL DEFAULT 1,
                 created_at TEXT NOT NULL
@@ -57,6 +58,7 @@ def init_db() -> None:
                 plate TEXT NOT NULL,
                 camera_id INTEGER REFERENCES cameras(id) ON DELETE SET NULL,
                 zone TEXT NOT NULL,
+                direction TEXT NOT NULL DEFAULT 'UNSPECIFIED' CHECK(direction IN ('ENTRY','EXIT','UNSPECIFIED')),
                 decision TEXT NOT NULL,
                 confidence REAL NOT NULL,
                 source_kind TEXT NOT NULL CHECK(source_kind IN ('CAMERA','TEST')),
@@ -65,6 +67,14 @@ def init_db() -> None:
             CREATE INDEX IF NOT EXISTS events_time ON events(occurred_at DESC);
             CREATE INDEX IF NOT EXISTS events_plate_time ON events(plate, occurred_at DESC);
         """)
+        # Preserve previously registered cameras and existing event records.
+        for table in ("cameras", "events"):
+            fields = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
+            if "direction" not in fields:
+                conn.execute(
+                    f"ALTER TABLE {table} ADD COLUMN direction TEXT NOT NULL "
+                    "DEFAULT 'UNSPECIFIED' CHECK(direction IN ('ENTRY','EXIT','UNSPECIFIED'))"
+                )
 
 
 def rows(query: str, params: tuple = ()) -> list[dict]:
@@ -107,12 +117,15 @@ def decision(plate: str, zone: str) -> str:
 
 
 def log_event(plate: str, zone: str, confidence: float,
-              camera_id: int | None = None, source_kind: str = "CAMERA") -> dict:
+              camera_id: int | None = None, source_kind: str = "CAMERA",
+              direction: str = "UNSPECIFIED") -> dict:
+    if direction not in ("ENTRY", "EXIT", "UNSPECIFIED"):
+        raise ValueError("Invalid camera direction")
     result = decision(plate, zone)
     event_id = execute(
-        """INSERT INTO events(plate,camera_id,zone,decision,confidence,source_kind,occurred_at)
-           VALUES(?,?,?,?,?,?,?)""",
-        (plate, camera_id, zone, result, round(float(confidence), 4), source_kind, utcnow()),
+        """INSERT INTO events(plate,camera_id,zone,direction,decision,confidence,source_kind,occurred_at)
+           VALUES(?,?,?,?,?,?,?,?)""",
+        (plate, camera_id, zone, direction, result, round(float(confidence), 4), source_kind, utcnow()),
     )
     return one("SELECT * FROM events WHERE id=?", (event_id,))
 

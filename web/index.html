@@ -46,16 +46,18 @@
             <article class="entrance-card"><div class="entrance-art front"><span>↗ P</span></div><div class="entrance-info"><div><h3 data-i18n="front">Front parking</h3><p data-i18n="barrierPlanned">Barrier gate · proposed</p></div><span class="label-muted" data-i18n="observe">Observation only</span></div></article>
           </div>
           <div class="section-title"><h2 data-i18n="recentActivity">Recent recognitions</h2><button class="link-btn" data-go="events" data-i18n="allHistory">View all →</button></div>
-          <div class="table-wrap"><table><thead><tr><th data-i18n="dateTime">Date / time</th><th data-i18n="plate">License plate</th><th data-i18n="location">Location</th><th data-i18n="decision">Decision</th><th data-i18n="source">Source</th></tr></thead><tbody id="recent-events"></tbody></table></div>
+          <div class="table-wrap"><table><thead><tr><th data-i18n="dateTime">Date / time</th><th data-i18n="plate">License plate</th><th data-i18n="location">Location</th><th data-i18n="direction">Direction</th><th data-i18n="decision">Decision</th><th data-i18n="source">Source</th></tr></thead><tbody id="recent-events"></tbody></table></div>
         </section>
         <section class="view hidden" id="view-cameras">
           <div class="page-heading"><div><p class="eyebrow" data-i18n="liveMonitoring">LIVE MONITORING</p><h1 data-i18n="cameras">Cameras</h1><p class="subtitle" data-i18n="camerasDesc">Connect USB webcams or existing RTSP/HTTP IP cameras to the local server.</p></div></div>
           <div class="notice"><span class="notice-icon">◉</span><div><strong data-i18n="ocrIndicator">OCR engine</strong><span id="ocr-status">—</span></div></div>
           <div id="camera-grid" class="camera-grid"></div>
+          <p class="muted" data-i18n="cameraEngineering">Set entry/exit direction only after checking the actual field of view. No gate outputs are connected.</p>
           <article class="panel"><h2 data-i18n="addCamera">Add a camera</h2><p class="muted" data-i18n="cameraTip">Camera sources are accessed from the server computer, not your web browser.</p>
             <form id="camera-form" class="form-grid">
               <label><span data-i18n="cameraName">Camera name</span><input id="camera-name" required maxlength="100" placeholder="B1 Entrance Camera"></label>
               <label><span data-i18n="location">Location</span><select id="camera-zone"><option value="B1">B1 · Basement</option><option value="FRONT">Front parking</option></select></label>
+              <label><span data-i18n="direction">Direction</span><select id="camera-direction"><option value="UNSPECIFIED">Not yet assigned</option><option value="ENTRY">Entry</option><option value="EXIT">Exit</option></select></label>
               <label class="wide"><span data-i18n="cameraSource">Camera index or video URL</span><input id="camera-source" required placeholder="0  or  rtsp://192.168.1.50/stream"></label>
               <div class="form-actions"><button type="submit" class="primary-btn" data-i18n="addCamera">Add camera</button></div>
             </form>
@@ -89,7 +91,7 @@
         <section class="view hidden" id="view-events">
           <div class="page-heading"><div><p class="eyebrow" data-i18n="auditLog">AUDIT LOG</p><h1 data-i18n="history">Recognition history</h1><p class="subtitle" data-i18n="eventsDesc">Recent recognized plates, location, decision, and test/live source.</p></div><button class="small-btn" id="refresh-btn" data-i18n="refresh">Refresh</button></div>
           <div class="notice"><span class="notice-icon">ⓘ</span><div><strong data-i18n="privacyTitle">Privacy by default</strong><span data-i18n="privacyDesc">Images are not saved. Recognition records are automatically deleted after the configured retention period (default 30 days).</span></div></div>
-          <div class="table-wrap"><table><thead><tr><th data-i18n="dateTime">Date / time</th><th data-i18n="plate">License plate</th><th data-i18n="location">Location</th><th data-i18n="decision">Decision</th><th data-i18n="confidence">OCR confidence</th><th data-i18n="source">Source</th></tr></thead><tbody id="all-events"></tbody></table></div>
+          <div class="table-wrap"><table><thead><tr><th data-i18n="dateTime">Date / time</th><th data-i18n="plate">License plate</th><th data-i18n="location">Location</th><th data-i18n="direction">Direction</th><th data-i18n="decision">Decision</th><th data-i18n="confidence">OCR confidence</th><th data-i18n="source">Source</th></tr></thead><tbody id="all-events"></tbody></table></div>
         </section>
       </main>
       <footer class="footer"><span>SANDER · FACILITY ENGINEERING</span><span>LICENSE PLATE RECOGNITION · v0.1</span></footer>

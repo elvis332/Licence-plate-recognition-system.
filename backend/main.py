@@ -48,8 +48,8 @@ def is_loopback_request(request: Request) -> bool:
         return False
 
 
-def record_plate(plate: str, zone: str, camera_id: int, confidence: float) -> None:
-    storage.log_event(plate, zone, confidence, camera_id, "CAMERA")
+def record_plate(plate: str, zone: str, direction: str, camera_id: int, confidence: float) -> None:
+    storage.log_event(plate, zone, confidence, camera_id, "CAMERA", direction)
 
 
 cameras = CameraManager(recognizer, record_plate)
@@ -221,6 +221,7 @@ def delete_vehicle(vehicle_id: int, session=Depends(require_auth)):
 class CameraInput(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     zone: Literal["B1", "FRONT"]
+    direction: Literal["ENTRY", "EXIT", "UNSPECIFIED"] = "UNSPECIFIED"
     source: str = Field(min_length=1, max_length=2048)
     enabled: bool = True
 
@@ -255,8 +256,8 @@ def list_cameras(session=Depends(require_auth)):
 @app.post("/api/cameras", status_code=201)
 def create_camera(data: CameraInput, session=Depends(require_auth)):
     ident = storage.execute(
-        "INSERT INTO cameras(name,zone,source,enabled,created_at) VALUES (?,?,?,?,?)",
-        (data.name.strip(), data.zone, data.source, int(data.enabled), storage.utcnow()),
+        "INSERT INTO cameras(name,zone,direction,source,enabled,created_at) VALUES (?,?,?,?,?,?)",
+        (data.name.strip(), data.zone, data.direction, data.source, int(data.enabled), storage.utcnow()),
     )
     record = storage.one("SELECT * FROM cameras WHERE id=?", (ident,))
     cameras.restart(camera=record)
@@ -306,6 +307,10 @@ def overview(session=Depends(require_auth)):
         "mode": "OBSERVE_ONLY",
         "registered_vehicles": storage.one("SELECT COUNT(*) AS n FROM vehicles WHERE active=1")["n"],
         "cameras": len(cameras.workers),
+        "healthy_cameras": sum(
+            cameras.info(camera_id)["status"] in ("LIVE", "VIDEO_ONLY")
+            for camera_id in cameras.workers
+        ),
         "events_24h": stats["total"] or 0,
         "authorized_24h": stats["authorized"] or 0,
         "denied_24h": stats["denied"] or 0,
@@ -350,6 +355,17 @@ async def recognize_image(
     results = [storage.log_event(match.plate, zone, match.confidence, source_kind="TEST")
                for match in matches]
     return {"matches": results, "gate_command_sent": False, "image_stored": False}
+
+
+@app.get("/api/access-points")
+def access_points(session=Depends(require_auth)):
+    # Explicitly declares that neither physical gate has an output connection.
+    return [
+        {"zone": "B1", "name": "Basement rolling shutter",
+         "equipment": "EXISTING_UNVERIFIED", "integration": "NOT_CONNECTED", "control_enabled": False},
+        {"zone": "FRONT", "name": "Front parking barrier",
+         "equipment": "PROPOSED_NOT_INSTALLED", "integration": "NOT_CONNECTED", "control_enabled": False},
+    ]
 
 
 @app.get("/api/health")

@@ -41,11 +41,14 @@ const dictionary = {
   privacyDesc:["Images are not saved. Recognition records are automatically deleted after the configured retention period (default 30 days).","不儲存影像。辨識紀錄依設定期限自動刪除（預設30天）。"],
   confidence:["OCR confidence","辨識信心值"],
   signIn:["Sign in","登入"], loginDesc:["Access the local parking recognition console.","登入本地停車場車牌辨識管理平台。"],
-  password:["Administrator password","管理員密碼"]
+  password:["Administrator password","管理員密碼"],
+  direction:["Direction","進出方向"],
+  cameraEngineering:["Set entry/exit direction only after checking the actual field of view. No gate outputs are connected.","確認攝影機實際視角後再設定進出方向。目前沒有連接任何閘門控制輸出。"]
 };
 const t = key => (dictionary[key] || [key,key])[language === "zh" ? 1 : 0];
 const h = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const zoneText = zone => ({B1: "B1 · " + (language === "zh" ? "地下室" : "Basement"), FRONT: language === "zh" ? "前方停車場" : "Front parking", BOTH: language === "zh" ? "兩個入口" : "Both entrances"})[zone] || zone;
+const directionText = d => ({ENTRY:language==="zh"?"進場":"Entry", EXIT:language==="zh"?"離場":"Exit", UNSPECIFIED:language==="zh"?"未指定":"Unassigned"})[d]||"—";
 const fmtDate = value => { if (!value) return "—"; const d = new Date(value); return isNaN(d.getTime()) ? h(value) : new Intl.DateTimeFormat(language === "zh" ? "zh-TW" : "en-GB",{dateStyle:"medium",timeStyle:"short"}).format(d); };
 function notice(message){ const el=$("toast");el.textContent=message;el.classList.remove("hidden");clearTimeout(notice.timer);notice.timer=setTimeout(()=>el.classList.add("hidden"),4500); }
 function showLogin(){ $("login-overlay").classList.remove("hidden"); }
@@ -76,8 +79,8 @@ function resultTag(decision){
 }
 function renderEvents(items, target, includeConfidence){
   const tbody=$(target);
-  if(!items.length){tbody.innerHTML='<tr><td colspan="'+(includeConfidence?6:5)+'" class="empty-cell">'+(language==="zh"?"尚無辨識紀錄":"No recognition records yet")+"</td></tr>";return;}
-  tbody.innerHTML=items.map(e=>'<tr><td>'+fmtDate(e.occurred_at)+'</td><td><span class="plate-strong">'+h(e.plate)+'</span></td><td>'+h(zoneText(e.zone))+'</td><td>'+resultTag(e.decision)+'</td>'+(includeConfidence?'<td>'+Math.round(e.confidence*100)+'%</td>':'')+'<td><span class="tag neutral">'+(e.source_kind==="TEST"?(language==="zh"?"測試":"TEST"):(language==="zh"?"即時":"LIVE"))+'</span></td></tr>').join("");
+  if(!items.length){tbody.innerHTML='<tr><td colspan="'+(includeConfidence?7:6)+'" class="empty-cell">'+(language==="zh"?"尚無辨識紀錄":"No recognition records yet")+"</td></tr>";return;}
+  tbody.innerHTML=items.map(e=>'<tr><td>'+fmtDate(e.occurred_at)+'</td><td><span class="plate-strong">'+h(e.plate)+'</span></td><td>'+h(zoneText(e.zone))+'</td><td>'+h(directionText(e.direction))+'</td><td>'+resultTag(e.decision)+'</td>'+(includeConfidence?'<td>'+Math.round(e.confidence*100)+'%</td>':'')+'<td><span class="tag neutral">'+(e.source_kind==="TEST"?(language==="zh"?"測試":"TEST"):(language==="zh"?"即時":"LIVE"))+'</span></td></tr>').join("");
 }
 function renderVehicles(){
   $("vehicle-count").textContent=vehicles.length;
@@ -88,8 +91,8 @@ function renderCameras(){
   if(!cameraRecords.length){container.innerHTML='<div class="panel">'+(language==="zh"?"尚未設定攝影機。請在下方新增 USB 或 IP 攝影機。":"No cameras configured. Add a USB or IP camera below.")+"</div>";return;}
   container.innerHTML=cameraRecords.map(c=>{
     const live=["LIVE","VIDEO_ONLY","OCR_ERROR"].includes(c.status);
-    const status={"LIVE":language==="zh"?"即時連線":"Live","VIDEO_ONLY":language==="zh"?"僅影像":"Video only","CONNECTING":language==="zh"?"連線中":"Connecting","RECONNECTING":language==="zh"?"重新連線":"Reconnecting","OFFLINE":language==="zh"?"離線":"Offline","DISABLED":language==="zh"?"停用":"Disabled","OCR_ERROR":language==="zh"?"辨識錯誤":"OCR error"}[c.status]||c.status;
-    return '<article class="camera-card"><div class="camera-video">'+(live?'<img id="cam-image-'+c.id+'" alt="Camera preview" loading="lazy">':'<div class="camera-placeholder"><strong>◉</strong>'+h(status)+'</div>')+'</div><div class="camera-card-footer"><div><h3>'+h(c.name)+'</h3><p>'+h(zoneText(c.zone))+' · '+h(c.source_label)+' · '+h(status)+'</p></div><button class="danger-btn" data-action="delete-camera" data-id="'+c.id+'">'+(language==="zh"?"移除":"Remove")+'</button></div></article>';
+    const status={"LIVE":language==="zh"?"即時連線":"Live","VIDEO_ONLY":language==="zh"?"僅影像":"Video only","CONNECTING":language==="zh"?"連線中":"Connecting","RECONNECTING":language==="zh"?"重新連線":"Reconnecting","OFFLINE":language==="zh"?"離線":"Offline","STALE":language==="zh"?"影像停滯":"Stale feed","DISABLED":language==="zh"?"停用":"Disabled","OCR_ERROR":language==="zh"?"辨識錯誤":"OCR error"}[c.status]||c.status;
+    return '<article class="camera-card"><div class="camera-video">'+(live?'<img id="cam-image-'+c.id+'" alt="Camera preview" loading="lazy">':'<div class="camera-placeholder"><strong>◉</strong>'+h(status)+'</div>')+'</div><div class="camera-card-footer"><div><h3>'+h(c.name)+'</h3><p>'+h(zoneText(c.zone))+' · '+h(directionText(c.direction))+' · '+h(c.source_label)+' · '+h(status)+(c.frame_width?' · '+c.frame_width+'×'+c.frame_height:'')+(c.reconnect_count?' · '+(language==="zh"?"重連 ":"Reconnects ")+c.reconnect_count:'')+'</p></div><button class="danger-btn" data-action="delete-camera" data-id="'+c.id+'">'+(language==="zh"?"移除":"Remove")+'</button></div></article>';
   }).join("");
   updateFrames();
 }
@@ -127,7 +130,7 @@ document.querySelectorAll("[data-go]").forEach(btn=>btn.addEventListener("click"
 $("refresh-btn").addEventListener("click",refresh);
 $("camera-form").addEventListener("submit",async e=>{
   e.preventDefault();
-  try{await jsonApi("cameras","POST",{name:$("camera-name").value,zone:$("camera-zone").value,source:$("camera-source").value,enabled:true});$("camera-form").reset();await refresh();notice(language==="zh"?"已新增攝影機":"Camera added");}catch(err){notice(err.message);}
+  try{await jsonApi("cameras","POST",{name:$("camera-name").value,zone:$("camera-zone").value,direction:$("camera-direction").value,source:$("camera-source").value,enabled:true});$("camera-form").reset();await refresh();notice(language==="zh"?"已新增攝影機":"Camera added");}catch(err){notice(err.message);}
 });
 $("vehicle-form").addEventListener("submit",async e=>{
   e.preventDefault();

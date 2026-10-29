@@ -113,3 +113,13 @@ The GitHub Actions workflow runs unit and API smoke tests. These tests **do not 
 5. Separately verify manufacturer-approved gate-controller and safety interfaces; only then propose a physical control integration.
 
 **Project owner:** Sander Facility Engineering / 三得電子設施工程
+
+## Facility-specific engineering improvements
+
+This standalone repository contains no EMS or lighting-control modules. The camera, OCR, vehicle registry, diagnostic and authorization-test components are all relevant to commissioning the parking system and are retained.
+
+- Cameras can be assigned ENTRY, EXIT or UNSPECIFIED direction. Do not infer direction without a verified physical camera position.
+- Camera status exposes frame age, image dimensions, frame count and reconnections, and refuses stale previews.
+- Existing databases migrate automatically without deleting registered vehicles or records; older observations retain UNSPECIFIED direction.
+- GET /api/access-points documents the two physical entrances as not connected, with control_enabled=false. No gate-actuation endpoint exists.
+- Next: verify hardware camera feeds and plate accuracy under daylight/night conditions, then engineer safe access-controller interfaces independently of OCR.
