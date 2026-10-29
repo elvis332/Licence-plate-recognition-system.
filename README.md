@@ -1,7 +1,116 @@
-# Sander Facility Engineering — License Plate Recognition
+# Sander | License Plate Recognition System
+### Facility Engineering · 車牌辨識暨停車場門禁管理系統
 
-A standalone, local-first license plate recognition and parking access management application for Sander. Supports ordinary USB and IP cameras, English / Traditional Chinese UI, authorized-vehicle registry, and event history.
+A **standalone** local-first license plate recognition (LPR/ANPR) pilot for Sander. This is **not part of the Energy Management System (EMS)**. It reads ordinary USB or IP camera streams, identifies candidate Taiwanese license plates using computer vision and OCR, checks a local vehicle authorization registry, and logs observations through a bilingual management dashboard.
 
-**Safety:** Version 0.1 is observation-only. It has no commands to operate a rolling shutter or parking barrier.
+> **Version 0.1 — OBSERVE ONLY / 僅監測模式.** No software-to-gate output exists. Neither the basement rolling shutter nor the proposed front parking barrier can be opened or closed by this application.
 
-Further instructions will be added with the application source.
+## What is included
+
+- Bilingual **English / Traditional Chinese (Taiwan)** admin UI.
+- Two zones: **B1** existing basement rolling shutter and **FRONT** proposed barrier gate.
+- Register, edit, remove, enable/disable vehicles; per-zone access and optional expiry.
+- Configure ordinary **USB (camera index 0–10)** or **RTSP / HTTP(S)** IP video sources that the server can reach.
+- In-memory camera snapshots; automatic sampling with **two observations within 12 seconds** and **60-second per-plate deduplication** before logging live events.
+- Optional RapidOCR CPU model, OpenCV contour cropping, and supported plate format checks.
+- Image upload test, authorization preview, live camera snapshots, history and dashboard counts.
+- Local SQLite, no camera images written to disk, logged events tagged LIVE or TEST, retention cleanup (30 days by default).
+- Password-protected sessions, CSRF checking, cookie protection and bounded login retries.
+
+**Important limitations:** This is a genuine functional prototype, **not yet a production-grade Taiwan ANPR system**. OCR accuracy varies by camera angle, distance, motion blur, plate format, light and reflections. OpenCV contours are a first-stage heuristic, not a trained license plate detector. Some legal Taiwanese plate categories and special plates are not yet supported. No recognition benchmark or physical gate interface has been verified. It must remain observation-only during field testing.
+
+## Quick start — Windows PowerShell
+
+Install **Python 3.11 or 3.12**. Open PowerShell in the repository root:
+
+~~~powershell
+py -3.11 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements-ocr.txt
+Copy-Item .env.example .env
+notepad .env
+python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
+~~~
+
+Set **LPR_ADMIN_PASSWORD** in your new .env to a unique password of **at least 12 characters**. Then open **http://127.0.0.1:8000** in your browser. Never commit the real .env. If Python 3.11 is not installed, use an installed supported version and create the virtual environment accordingly.
+
+**Install without OCR**, for UI/camera/database work only:
+
+~~~bash
+python -m pip install -r requirements.txt
+~~~
+
+The interface will state that OCR is unavailable and still allow camera previews and vehicle administration. To recognize images and automatic camera plates, install **requirements-ocr.txt**; first inference may load the OCR models. Use the image upload test to check actual accuracy before expecting live plate events.
+
+## Connect a normal camera
+
+1. Log in; go to **Cameras / 攝影機**, then **Add camera / 新增攝影機**.
+2. Select B1 or FRONT. For a webcam directly connected to the PC running Python, enter **0** (or another detected index).
+3. For an existing IP camera, supply the video stream URL the **server machine** can access, e.g. **rtsp://192.168.1.50/stream**. The correct path depends on the camera model.
+4. Watch the live frame and status. If OCR is installed, test a clear still plate image before continuous recognition.
+5. Register authorized vehicles; observe events under **Recognition history / 辨識紀錄**.
+
+**Keep cameras and server on a trusted facility network.** Camera stream URLs may contain passwords; these are stored in the local database, not returned to the dashboard. Restrict access to the database directory and avoid placing camera URLs or credentials in GitHub.
+
+## Software architecture
+
+~~~text
+Normal USB/IP Camera(s)
+      |     (OpenCV VideoCapture; in-memory preview)
+      v
+Local Python FastAPI service
+      |---- RapidOCR + candidate crops + plate normalization
+      |---- Confirm matching plate in consecutive scans
+      |---- SQLite authorized-vehicle registry
+      |---- Decision: AUTHORIZED / DENIED (informational)
+      |---- SQLite event log (LIVE / TEST)
+      v
+English / 繁體中文 browser dashboard
+
+B1 rolling shutter: NO CONTROL CONNECTION
+Front parking barrier: NOT INSTALLED / NO CONTROL CONNECTION
+~~~
+
+The system evaluates eligibility, not gate movement. Gate control will require a **separate safety-reviewed phase**: inspect installed shutter/barrier controllers and the manufacturer's documentation; verify isolated inputs, beam/loop obstruction sensors, emergency stop, manual override, vehicle position, power-loss behavior, anti-tailgating logic, and independent close limits. A software recognition match is **never** sufficient for a safe closing command.
+
+## API (authenticated except login and health)
+
+| Endpoint | Purpose |
+|---|---|
+| POST /api/login, GET /api/me, POST /api/logout | Administrator session |
+| GET/POST /api/vehicles, PUT/DELETE /api/vehicles/{id} | Vehicle registry |
+| GET/POST /api/cameras, DELETE /api/cameras/{id} | Camera registry |
+| GET /api/cameras/{id}/frame.jpg | In-memory snapshot |
+| GET /api/overview, GET /api/events | Statistics and history |
+| POST /api/recognition/image | Image upload recognition (TEST log) |
+| POST /api/decisions/preview | Authorization-only simulation |
+| GET /api/health | Minimal health check |
+
+All authenticated write endpoints require **x-csrf-token**, obtained from login or /api/me. The browser UI manages this automatically. Session cookies use HttpOnly and SameSite=Strict; set **LPR_SECURE_COOKIES=true** behind HTTPS.
+
+## Privacy and deployment
+
+- Default event retention is **30 days** (configurable: 1–365). Images are processed transiently and are not archived. Denied plates are recorded, so access to logs should be restricted.
+- The default bind address is **127.0.0.1**; do not port-forward or publicly expose the server. For LAN use, deploy behind an authenticated **HTTPS reverse proxy** with network restrictions and secure cookies.
+- This pilot has one shared administrator and in-memory sessions. Add named users, role-based access, backups, audit of administrative changes, and formal data protection review before deployment to staff/public parking.
+- Verify applicable Taiwan personal data rules, collection notices, purpose limitation, and retention with the facility operator.
+- Camera streams and OCR are processed locally. This project does not contact a cloud ANPR API.
+
+## Validation
+
+~~~bash
+python -m pip install -r requirements.txt pytest httpx
+python -m pytest -q
+~~~
+
+The GitHub Actions workflow runs unit and API smoke tests. These tests **do not verify optical accuracy, camera hardware, live streams or safe operation of physical gates**.
+
+## Next field-engineering steps
+
+1. Survey basement and front parking camera positions, lighting, network and lane geometry.
+2. Capture **consented or permitted** example plates in daylight and at night; measure read rate, latency, and false reads.
+3. Improve Taiwanese plate detector and patterns using measured mistakes rather than guessed performance.
+4. Review privacy policy, user permissions, retention and production deployment.
+5. Separately verify manufacturer-approved gate-controller and safety interfaces; only then propose a physical control integration.
+
+**Project owner:** Sander Facility Engineering / 三得電子設施工程

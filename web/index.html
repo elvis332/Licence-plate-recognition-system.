@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Sander | Facility Access</title>
+  <link rel="stylesheet" href="/assets/styles.css">
+  <script src="/assets/app.js" defer></script>
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand"><span class="brand-mark">S</span><div><strong>SANDER</strong><small>FACILITY ENGINEERING</small></div></div>
+      <div class="sidebar-label" data-i18n="workspace">WORKSPACE</div>
+      <nav class="main-nav" aria-label="Main navigation">
+        <button class="nav-item active" data-tab="overview"><span>▦</span><span data-i18n="overview">Overview</span></button>
+        <button class="nav-item" data-tab="cameras"><span>◉</span><span data-i18n="cameras">Cameras</span></button>
+        <button class="nav-item" data-tab="vehicles"><span>▤</span><span data-i18n="vehicles">Authorized vehicles</span></button>
+        <button class="nav-item" data-tab="events"><span>◷</span><span data-i18n="history">Recognition history</span></button>
+      </nav>
+      <div class="side-bottom"><div class="mode-dot"></div><div><strong data-i18n="observe">Observation only</strong><small data-i18n="noControl">Gate controls disabled</small></div></div>
+    </aside>
+    <div class="workspace">
+      <header class="topbar">
+        <div class="breadcrumb"><span data-i18n="facility">Facility Management</span><span class="slash">/</span><strong data-i18n="lpr">Plate Recognition</strong></div>
+        <div class="top-actions">
+          <button id="lang-btn" class="small-btn" aria-label="Switch language">繁體中文</button>
+          <span class="status-pill"><span class="pulse"></span><span data-i18n="localSystem">Local system</span></span>
+          <button id="logout-btn" class="small-btn" data-i18n="signOut">Sign out</button>
+        </div>
+      </header>
+      <main class="main-content">
+        <section class="view" id="view-overview">
+          <div class="page-heading"><div><p class="eyebrow" data-i18n="accessIntelligence">PARKING ACCESS INTELLIGENCE</p><h1 data-i18n="welcome">Facility access overview</h1><p class="subtitle" data-i18n="overviewDesc">One local system for the basement shutter and front parking entrance.</p></div><button class="primary-btn" data-go="vehicles" data-i18n="registerVehicle">+ Register vehicle</button></div>
+          <div class="notice"><span class="notice-icon">ⓘ</span><div><strong data-i18n="pilotTitle">Safe pilot mode is active.</strong><span data-i18n="pilotDesc">The system recognizes plates and checks permission, but never sends gate commands.</span></div></div>
+          <div class="metrics">
+            <article class="metric-card"><div class="metric-top"><span data-i18n="activeVehicles">Active vehicles</span><span class="metric-icon">▤</span></div><strong id="m-vehicles">—</strong><small data-i18n="registry">Vehicle registry</small></article>
+            <article class="metric-card"><div class="metric-top"><span data-i18n="cameraCount">Enabled cameras</span><span class="metric-icon">◉</span></div><strong id="m-cameras">—</strong><small data-i18n="connectedFeeds">Camera feeds configured</small></article>
+            <article class="metric-card"><div class="metric-top"><span data-i18n="recognizedToday">Recognition events · 24h</span><span class="metric-icon">◷</span></div><strong id="m-events">—</strong><small data-i18n="liveOnly">Live camera detections only</small></article>
+            <article class="metric-card"><div class="metric-top"><span data-i18n="authorizedToday">Authorized · 24h</span><span class="metric-icon">✓</span></div><strong id="m-authorized">—</strong><small data-i18n="noGate">Decisions only, no gate output</small></article>
+          </div>
+          <div class="section-title"><h2 data-i18n="entrances">Entrance monitoring</h2><button class="link-btn" data-go="cameras" data-i18n="manageCameras">Manage cameras →</button></div>
+          <div class="entrance-grid">
+            <article class="entrance-card"><div class="entrance-art basement"><span>↓ B1</span></div><div class="entrance-info"><div><h3 data-i18n="basement">Basement parking</h3><p data-i18n="rollingShutter">Existing rolling shutter</p></div><span class="label-muted" data-i18n="observe">Observation only</span></div></article>
+            <article class="entrance-card"><div class="entrance-art front"><span>↗ P</span></div><div class="entrance-info"><div><h3 data-i18n="front">Front parking</h3><p data-i18n="barrierPlanned">Barrier gate · proposed</p></div><span class="label-muted" data-i18n="observe">Observation only</span></div></article>
+          </div>
+          <div class="section-title"><h2 data-i18n="recentActivity">Recent recognitions</h2><button class="link-btn" data-go="events" data-i18n="allHistory">View all →</button></div>
+          <div class="table-wrap"><table><thead><tr><th data-i18n="dateTime">Date / time</th><th data-i18n="plate">License plate</th><th data-i18n="location">Location</th><th data-i18n="decision">Decision</th><th data-i18n="source">Source</th></tr></thead><tbody id="recent-events"></tbody></table></div>
+        </section>
+        <section class="view hidden" id="view-cameras">
+          <div class="page-heading"><div><p class="eyebrow" data-i18n="liveMonitoring">LIVE MONITORING</p><h1 data-i18n="cameras">Cameras</h1><p class="subtitle" data-i18n="camerasDesc">Connect USB webcams or existing RTSP/HTTP IP cameras to the local server.</p></div></div>
+          <div class="notice"><span class="notice-icon">◉</span><div><strong data-i18n="ocrIndicator">OCR engine</strong><span id="ocr-status">—</span></div></div>
+          <div id="camera-grid" class="camera-grid"></div>
+          <article class="panel"><h2 data-i18n="addCamera">Add a camera</h2><p class="muted" data-i18n="cameraTip">Camera sources are accessed from the server computer, not your web browser.</p>
+            <form id="camera-form" class="form-grid">
+              <label><span data-i18n="cameraName">Camera name</span><input id="camera-name" required maxlength="100" placeholder="B1 Entrance Camera"></label>
+              <label><span data-i18n="location">Location</span><select id="camera-zone"><option value="B1">B1 · Basement</option><option value="FRONT">Front parking</option></select></label>
+              <label class="wide"><span data-i18n="cameraSource">Camera index or video URL</span><input id="camera-source" required placeholder="0  or  rtsp://192.168.1.50/stream"></label>
+              <div class="form-actions"><button type="submit" class="primary-btn" data-i18n="addCamera">Add camera</button></div>
+            </form>
+          </article>
+          <article class="panel"><h2 data-i18n="testRecognition">Test a license plate image</h2><p class="muted" data-i18n="testTip">Upload a photograph. Images are processed in memory and not retained.</p>
+            <form id="image-form" class="form-grid">
+              <label class="wide"><span data-i18n="uploadImage">Choose a JPEG/PNG/WebP image</span><input type="file" id="plate-image" accept="image/png,image/jpeg,image/webp" required></label>
+              <label><span data-i18n="location">Location</span><select id="image-zone"><option value="B1">B1 · Basement</option><option value="FRONT">Front parking</option></select></label>
+              <div class="form-actions"><button class="primary-btn" type="submit" data-i18n="recognize">Recognize image</button></div>
+            </form><div id="image-result" class="result-block" role="status"></div>
+          </article>
+        </section>
+        <section class="view hidden" id="view-vehicles">
+          <div class="page-heading"><div><p class="eyebrow" data-i18n="registry">VEHICLE REGISTRY</p><h1 data-i18n="vehicles">Authorized vehicles</h1><p class="subtitle" data-i18n="vehicleDesc">Register approved plates and the entrances they may use.</p></div></div>
+          <article class="panel"><h2 id="vehicle-form-title" data-i18n="registerVehicle">Register vehicle</h2>
+            <form id="vehicle-form" class="form-grid">
+              <label><span data-i18n="plate">License plate</span><input id="v-plate" placeholder="ABC-1234" maxlength="16" required></label>
+              <label><span data-i18n="owner">Vehicle / department</span><input id="v-owner" maxlength="120" placeholder="Company vehicle"></label>
+              <label><span data-i18n="accessZones">Access zones</span><select id="v-zones"><option value="BOTH">Both entrances</option><option value="B1">B1 only</option><option value="FRONT">Front only</option></select></label>
+              <label><span data-i18n="expiry">Valid until (optional)</span><input id="v-expires" type="date"></label>
+              <label class="checkbox-field"><input type="checkbox" id="v-active" checked><span data-i18n="active">Active authorization</span></label>
+              <div class="form-actions"><button type="button" id="vehicle-cancel" class="small-btn hidden" data-i18n="cancel">Cancel</button><button type="submit" class="primary-btn" id="vehicle-submit" data-i18n="saveVehicle">Save vehicle</button></div>
+            </form>
+          </article>
+          <div class="section-title"><h2 data-i18n="registered">Registered vehicles</h2><span id="vehicle-count" class="count-chip">0</span></div>
+          <div class="table-wrap"><table><thead><tr><th data-i18n="plate">License plate</th><th data-i18n="owner">Vehicle / department</th><th data-i18n="accessZones">Access zones</th><th data-i18n="expiry">Valid until</th><th data-i18n="state">State</th><th></th></tr></thead><tbody id="vehicle-rows"></tbody></table></div>
+          <article class="panel compact-panel"><h2 data-i18n="decisionTester">Authorization check</h2><p class="muted" data-i18n="decisionTip">Check a plate without recording an entry or activating a gate.</p>
+            <form id="preview-form" class="inline-form"><input id="preview-plate" placeholder="ABC-1234" required><select id="preview-zone"><option value="B1">B1</option><option value="FRONT">Front</option></select><button class="small-btn filled" type="submit" data-i18n="check">Check</button><span id="preview-result" aria-live="polite"></span></form>
+          </article>
+        </section>
+        <section class="view hidden" id="view-events">
+          <div class="page-heading"><div><p class="eyebrow" data-i18n="auditLog">AUDIT LOG</p><h1 data-i18n="history">Recognition history</h1><p class="subtitle" data-i18n="eventsDesc">Recent recognized plates, location, decision, and test/live source.</p></div><button class="small-btn" id="refresh-btn" data-i18n="refresh">Refresh</button></div>
+          <div class="notice"><span class="notice-icon">ⓘ</span><div><strong data-i18n="privacyTitle">Privacy by default</strong><span data-i18n="privacyDesc">Images are not saved. Recognition records are automatically deleted after the configured retention period (default 30 days).</span></div></div>
+          <div class="table-wrap"><table><thead><tr><th data-i18n="dateTime">Date / time</th><th data-i18n="plate">License plate</th><th data-i18n="location">Location</th><th data-i18n="decision">Decision</th><th data-i18n="confidence">OCR confidence</th><th data-i18n="source">Source</th></tr></thead><tbody id="all-events"></tbody></table></div>
+        </section>
+      </main>
+      <footer class="footer"><span>SANDER · FACILITY ENGINEERING</span><span>LICENSE PLATE RECOGNITION · v0.1</span></footer>
+    </div>
+  </div>
+  <div id="login-overlay" class="login-overlay hidden">
+    <div class="login-card"><span class="brand-mark large">S</span><p class="eyebrow">SANDER · FACILITY ENGINEERING</p><h1 data-i18n="signIn">Sign in</h1><p class="muted" data-i18n="loginDesc">Access the local parking recognition console.</p>
+      <form id="login-form"><label><span data-i18n="password">Administrator password</span><input type="password" id="admin-password" required autocomplete="current-password"></label><button type="submit" class="primary-btn block" data-i18n="signIn">Sign in</button><p id="login-error" class="error-message" aria-live="polite"></p></form>
+      <p class="login-foot" data-i18n="observe">Observation only</p>
+    </div>
+  </div>
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+</body>
+</html>

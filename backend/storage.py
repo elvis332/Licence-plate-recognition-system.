@@ -1,0 +1,125 @@
+"""SQLite persistence for the standalone Sander LPR pilot."""
+from __future__ import annotations
+
+import os
+import sqlite3
+from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+DB_PATH = Path(os.getenv("LPR_DB_PATH", "data/lpr.sqlite3"))
+
+
+def utcnow() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+@contextmanager
+def db():
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    connection = sqlite3.connect(str(DB_PATH), timeout=15)
+    connection.row_factory = sqlite3.Row
+    connection.execute("PRAGMA foreign_keys=ON")
+    connection.execute("PRAGMA busy_timeout=15000")
+    try:
+        yield connection
+        connection.commit()
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        connection.close()
+
+
+def init_db() -> None:
+    with db() as conn:
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.executescript("""
+            CREATE TABLE IF NOT EXISTS vehicles (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                plate TEXT NOT NULL UNIQUE,
+                owner TEXT NOT NULL DEFAULT '',
+                zones TEXT NOT NULL CHECK(zones IN ('B1','FRONT','BOTH')),
+                active INTEGER NOT NULL DEFAULT 1,
+                expires_on TEXT,
+                created_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS cameras (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                zone TEXT NOT NULL CHECK(zone IN ('B1','FRONT')),
+                source TEXT NOT NULL,
+                enabled INTEGER NOT NULL DEFAULT 1,
+                created_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                plate TEXT NOT NULL,
+                camera_id INTEGER REFERENCES cameras(id) ON DELETE SET NULL,
+                zone TEXT NOT NULL,
+                decision TEXT NOT NULL,
+                confidence REAL NOT NULL,
+                source_kind TEXT NOT NULL CHECK(source_kind IN ('CAMERA','TEST')),
+                occurred_at TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS events_time ON events(occurred_at DESC);
+            CREATE INDEX IF NOT EXISTS events_plate_time ON events(plate, occurred_at DESC);
+        """)
+
+
+def rows(query: str, params: tuple = ()) -> list[dict]:
+    with db() as conn:
+        return [dict(row) for row in conn.execute(query, params).fetchall()]
+
+
+def one(query: str, params: tuple = ()) -> dict | None:
+    with db() as conn:
+        result = conn.execute(query, params).fetchone()
+        return dict(result) if result else None
+
+
+def execute(query: str, params: tuple = ()) -> int:
+    with db() as conn:
+        cursor = conn.execute(query, params)
+        return int(cursor.lastrowid)
+
+
+def normalize_record(row: dict) -> dict:
+    row = dict(row)
+    if "active" in row:
+        row["active"] = bool(row["active"])
+    if "enabled" in row:
+        row["enabled"] = bool(row["enabled"])
+    return row
+
+
+def decision(plate: str, zone: str) -> str:
+    """Eligibility only: this NEVER opens a gate."""
+    today = datetime.now(timezone.utc).date().isoformat()
+    record = one("SELECT * FROM vehicles WHERE plate=?", (plate,))
+    if not record or not record["active"]:
+        return "DENIED"
+    if record["zones"] not in ("BOTH", zone):
+        return "DENIED"
+    if record["expires_on"] and record["expires_on"] < today:
+        return "DENIED"
+    return "AUTHORIZED"
+
+
+def log_event(plate: str, zone: str, confidence: float,
+              camera_id: int | None = None, source_kind: str = "CAMERA") -> dict:
+    result = decision(plate, zone)
+    event_id = execute(
+        """INSERT INTO events(plate,camera_id,zone,decision,confidence,source_kind,occurred_at)
+           VALUES(?,?,?,?,?,?,?)""",
+        (plate, camera_id, zone, result, round(float(confidence), 4), source_kind, utcnow()),
+    )
+    return one("SELECT * FROM events WHERE id=?", (event_id,))
+
+
+def purge_old_events() -> int:
+    retention_days = max(1, min(int(os.getenv("LPR_RETENTION_DAYS", "30")), 365))
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=retention_days)).isoformat(timespec="seconds")
+    with db() as conn:
+        cursor = conn.execute("DELETE FROM events WHERE occurred_at < ?", (cutoff,))
+        return cursor.rowcount

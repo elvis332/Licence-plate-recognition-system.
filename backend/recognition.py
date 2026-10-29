@@ -1,0 +1,127 @@
+"""CPU-first OCR on ordinary camera frames. No fabricated plate detections."""
+from __future__ import annotations
+
+import re
+import threading
+from dataclasses import dataclass
+
+import cv2
+
+# Common Taiwanese private-vehicle plate layouts; expand only after field validation.
+PLATE_PATTERNS = (
+    re.compile(r"^[A-Z]{2,3}[0-9]{3,4}$"),
+    re.compile(r"^[0-9]{3,4}[A-Z]{2,3}$"),
+)
+
+
+def normalize_plate(value: str) -> str:
+    return re.sub(r"[^A-Z0-9]", "", value.upper())
+
+
+def is_valid_plate(value: str) -> bool:
+    normalized = normalize_plate(value)
+    return any(pattern.fullmatch(normalized) for pattern in PLATE_PATTERNS)
+
+
+@dataclass(frozen=True)
+class PlateMatch:
+    plate: str
+    confidence: float
+
+
+class RecognitionUnavailable(RuntimeError):
+    pass
+
+
+class Recognizer:
+    """RapidOCR model is loaded on first use, not on app startup."""
+
+    def __init__(self):
+        self._engine = None
+        self._lock = threading.Lock()
+
+    def available(self) -> bool:
+        try:
+            import rapidocr_onnxruntime  # noqa: F401
+            return True
+        except ImportError:
+            return False
+
+    def _get_engine(self):
+        if self._engine is None:
+            try:
+                from rapidocr_onnxruntime import RapidOCR
+            except ImportError as exc:
+                raise RecognitionUnavailable(
+                    "OCR not installed; pip install -r requirements-ocr.txt"
+                ) from exc
+            self._engine = RapidOCR()
+        return self._engine
+
+    @staticmethod
+    def _crops(frame):
+        """Whole frame plus likely plate-shaped rectangles (no model training needed)."""
+        yield frame
+        height, width = frame.shape[:2]
+        if width < 120 or height < 80:
+            return
+        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        gray = cv2.bilateralFilter(gray, 7, 55, 55)
+        edges = cv2.Canny(gray, 80, 180)
+        kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (9, 3))
+        edges = cv2.morphologyEx(edges, cv2.MORPH_CLOSE, kernel)
+        contours, _ = cv2.findContours(edges, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        ranked = []
+        for contour in contours:
+            x, y, w, h = cv2.boundingRect(contour)
+            ratio = w / max(h, 1)
+            if 2.0 <= ratio <= 6.3 and w >= 95 and h >= 22 and w < width * .8:
+                ranked.append((w * h, x, y, w, h))
+        for _, x, y, w, h in sorted(ranked, reverse=True)[:5]:
+            px, py = max(5, int(w * .08)), max(5, int(h * .20))
+            yield frame[max(0, y - py):min(height, y + h + py),
+                        max(0, x - px):min(width, x + w + px)]
+
+    def recognize(self, frame) -> list[PlateMatch]:
+        if frame is None or getattr(frame, "size", 0) == 0:
+            return []
+        found: dict[str, float] = {}
+        # The engine is not guaranteed to be re-entrant with multiple camera threads.
+        with self._lock:
+            engine = self._get_engine()
+            for crop in self._crops(frame):
+                try:
+                    results, _ = engine(cv2.cvtColor(crop, cv2.COLOR_BGR2RGB))
+                except Exception:
+                    continue
+                if not results:
+                    continue
+                candidates = []
+                for item in results:
+                    if len(item) < 3:
+                        continue
+                    text, score = str(item[1]), float(item[2])
+                    if score >= .60:
+                        candidates.append((text, score, item[0]))
+                for text, score, _ in candidates:
+                    plate = normalize_plate(text)
+                    if is_valid_plate(plate) and score >= .70:
+                        found[plate] = max(found.get(plate, 0), score)
+                # OCR sometimes splits a plate into letter and number groups.
+                for i, (text_a, score_a, box_a) in enumerate(candidates):
+                    for text_b, score_b, box_b in candidates[i + 1:]:
+                        try:
+                            ya = sum(p[1] for p in box_a) / len(box_a)
+                            yb = sum(p[1] for p in box_b) / len(box_b)
+                            if abs(ya - yb) > crop.shape[0] * .12:
+                                continue
+                            xa = sum(p[0] for p in box_a) / len(box_a)
+                            xb = sum(p[0] for p in box_b) / len(box_b)
+                            combined = text_a + text_b if xa < xb else text_b + text_a
+                            plate = normalize_plate(combined)
+                            confidence = min(score_a, score_b)
+                            if is_valid_plate(plate) and confidence >= .70:
+                                found[plate] = max(found.get(plate, 0), confidence)
+                        except (IndexError, TypeError, ZeroDivisionError):
+                            pass
+        return [PlateMatch(p, s) for p, s in sorted(found.items(), key=lambda x: -x[1])]
