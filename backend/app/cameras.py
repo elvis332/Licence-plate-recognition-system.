@@ -8,7 +8,7 @@ from typing import Callable
 
 import cv2
 
-from .recognition import RecognitionUnavailable, RecognitionError, Recognizer
+from .recognition import RecognitionUnavailable, Recognizer
 
 
 @dataclass
@@ -88,7 +88,7 @@ class CameraWorker:
                         self.status = "VIDEO_ONLY"
                         self.last_error_code = "OCR_UNAVAILABLE"
                         continue
-                    except (RecognitionError, Exception):
+                    except Exception:
                         self.status = "OCR_ERROR"
                         self.last_error_code = "OCR_INFERENCE_FAILED"
                         continue

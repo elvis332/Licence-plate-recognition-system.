@@ -101,8 +101,12 @@ def require_auth(request: Request) -> tuple[float, str]:
             if origin:
                 from urllib.parse import urlsplit as parse_origin
                 parsed = parse_origin(origin)
+                try:
+                    trusted_port = parsed.port in (8000, 5173)
+                except ValueError:
+                    trusted_port = False
                 if (parsed.scheme != "http" or parsed.hostname not in ("127.0.0.1", "localhost")
-                        or parsed.port not in (8000, 5173)):
+                        or not trusted_port):
                     raise HTTPException(403, "Untrusted local pilot origin")
         return (float("inf"), "local")
     token = request.cookies.get(SESSION_COOKIE, "")

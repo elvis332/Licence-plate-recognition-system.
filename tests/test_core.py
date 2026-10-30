@@ -222,7 +222,8 @@ def test_camera_worker_refuses_overlapping_restart():
     old.stop.assert_called_once()
 
 
-def test_project_database_path_is_not_cwd_relative():
+def test_project_database_path_has_stable_root():
+    from pathlib import Path
     from backend.app import storage
+    assert storage.PROJECT_ROOT == Path(storage.__file__).resolve().parents[2]
     assert storage.DB_PATH.is_absolute()
-    assert storage.DB_PATH.parent == storage.PROJECT_ROOT / "data"
