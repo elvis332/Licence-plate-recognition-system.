@@ -24,7 +24,7 @@ from pydantic import BaseModel, Field, field_validator
 load_dotenv()
 from .. import storage  # noqa: E402 — environment loaded before DB path
 from ..cameras import CameraManager  # noqa: E402
-from ..recognition import Recognizer, RecognitionUnavailable, is_valid_plate, normalize_plate  # noqa: E402
+from ..recognition import Recognizer, RecognitionUnavailable, RecognitionError, is_valid_plate, normalize_plate  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[3]
 WEB = ROOT / "frontend" / "dist"
@@ -94,6 +94,16 @@ def require_auth(request: Request) -> tuple[float, str]:
     if local_passwordless_mode():
         if not is_loopback_request(request):
             raise HTTPException(403, "Passwordless pilot is restricted to localhost")
+        if request.method not in ("GET", "HEAD", "OPTIONS"):
+            if request.headers.get("sec-fetch-site", "").lower() == "cross-site":
+                raise HTTPException(403, "Cross-site changes are not allowed")
+            origin = request.headers.get("origin")
+            if origin:
+                from urllib.parse import urlsplit as parse_origin
+                parsed = parse_origin(origin)
+                if (parsed.scheme != "http" or parsed.hostname not in ("127.0.0.1", "localhost")
+                        or parsed.port not in (8000, 5173)):
+                    raise HTTPException(403, "Untrusted local pilot origin")
         return (float("inf"), "local")
     token = request.cookies.get(SESSION_COOKIE, "")
     session = sessions.get(token) if token else None
@@ -315,6 +325,8 @@ def overview(session=Depends(require_auth)):
         "authorized_24h": stats["authorized"] or 0,
         "denied_24h": stats["denied"] or 0,
         "ocr_installed": recognizer.available(),
+        "ocr_status": ("NOT_INSTALLED" if not recognizer.available() else recognizer.last_status),
+        "ocr_last_inference_at": recognizer.last_inference_at,
     }
 
 
@@ -351,6 +363,8 @@ async def recognize_image(
         matches = recognizer.recognize(frame)
     except RecognitionUnavailable as exc:
         raise HTTPException(503, str(exc)) from None
+    except RecognitionError:
+        raise HTTPException(503, "OCR engine failed; review service logs and configuration") from None
     # Test uploads are flagged TEST and never counted as live gate observations.
     results = [storage.log_event(match.plate, zone, match.confidence, source_kind="TEST")
                for match in matches]

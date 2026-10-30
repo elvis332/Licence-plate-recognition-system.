@@ -7,7 +7,9 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-DB_PATH = Path(os.getenv("LPR_DB_PATH", "data/lpr.sqlite3"))
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+_configured_db = Path(os.getenv("LPR_DB_PATH", "data/lpr.sqlite3"))
+DB_PATH = _configured_db if _configured_db.is_absolute() else PROJECT_ROOT / _configured_db
 
 
 def utcnow() -> str:
@@ -105,7 +107,8 @@ def normalize_record(row: dict) -> dict:
 
 def decision(plate: str, zone: str) -> str:
     """Eligibility only: this NEVER opens a gate."""
-    today = datetime.now(timezone.utc).date().isoformat()
+    # Factory timezone is UTC+08:00. Windows Python need not have tzdata installed.
+    today = datetime.now(timezone(timedelta(hours=8))).date().isoformat()
     record = one("SELECT * FROM vehicles WHERE plate=?", (plate,))
     if not record or not record["active"]:
         return "DENIED"

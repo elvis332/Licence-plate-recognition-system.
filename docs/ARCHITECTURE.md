@@ -62,3 +62,12 @@ Two access points: B1 has an existing rolling shutter; FRONT needs a proposed ba
 ## Real-world accuracy / commissioning
 
 This is not a verified Taiwan ANPR product. Measure day/night recognition against authorized, consented test plates; collect false matches, missed plates and recognition latency. Record camera angle, distance, illumination, glare, and approximate vehicle speed before specifying final hardware.
+
+
+## Code audit hardening (2026-10-30)
+
+- Local passwordless development checks loopback client and rejects cross-site write origins; this **is not** an acceptable replacement for named accounts/HTTPS in production.
+- Camera shutdown refuses to replace a capture worker if its old worker did not stop within the bounded join; a timeout now surfaces an error rather than creating a second worker on the same video source. Hardware decoder reads may still block; field soak-testing required.
+- Unexpected RapidOCR inference exceptions now surface as failures rather than being interpreted as 'no plate found'; dashboard OCR readiness distinguishes packages installed from successful inference.
+- Database filename resolves relative to the application root, not whichever working directory an IT Windows Service starts from; vehicle expiration dates use the factory's UTC+08:00 calendar day.
+- Still outstanding: browser end-to-end tests; real Taiwan plate precision/recall benchmark; secure production identities, persistent audit logging, camera credential encryption, tested backups/recovery and industrial hardware certification.

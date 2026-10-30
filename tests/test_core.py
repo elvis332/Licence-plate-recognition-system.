@@ -182,3 +182,47 @@ def test_old_database_migrates_without_losing_records(tmp_path, monkeypatch):
     assert storage.rows("SELECT direction FROM cameras")[0]["direction"] == "UNSPECIFIED"
     assert storage.rows("SELECT direction FROM events")[0]["direction"] == "UNSPECIFIED"
     assert storage.rows("SELECT plate FROM events")[0]["plate"] == "ABC1234"
+
+
+def test_passwordless_pilot_rejects_cross_site_posts(monkeypatch):
+    monkeypatch.setenv("LPR_LOCAL_NO_AUTH", "true")
+    with TestClient(app, client=("127.0.0.1", 12345), base_url="http://127.0.0.1") as client:
+        payload = {"plate": "ABC1234", "zones": "B1"}
+        assert client.post("/api/vehicles", json=payload,
+                           headers={"origin": "https://evil.example"}).status_code == 403
+        assert client.post("/api/vehicles", json=payload,
+                           headers={"sec-fetch-site": "cross-site"}).status_code == 403
+        assert client.post("/api/vehicles", json=payload,
+                           headers={"origin": "http://127.0.0.1:5173"}).status_code == 201
+
+
+def test_recognizer_reports_inference_errors_not_empty_plates(monkeypatch):
+    import numpy as np
+    from backend.app.recognition import Recognizer, RecognitionError
+    model = Recognizer()
+    class Broken:
+        def __call__(self, crop):
+            raise RuntimeError("Simulated model failure")
+    monkeypatch.setattr(model, "_get_engine", lambda: Broken())
+    with pytest.raises(RecognitionError, match="OCR_INFERENCE_FAILED"):
+        model.recognize(np.zeros((80, 240, 3), dtype=np.uint8))
+    assert model.last_status == "ERROR"
+
+
+def test_camera_worker_refuses_overlapping_restart():
+    from unittest.mock import MagicMock
+    from backend.app.cameras import CameraManager
+    manager = CameraManager(MagicMock(), MagicMock())
+    old = MagicMock()
+    old.stop.return_value = False
+    manager.workers[7] = old
+    with pytest.raises(RuntimeError, match="still stopping"):
+        manager.restart(camera={"id": 7, "enabled": True})
+    assert manager.workers[7] is old
+    old.stop.assert_called_once()
+
+
+def test_project_database_path_is_not_cwd_relative():
+    from backend.app import storage
+    assert storage.DB_PATH.is_absolute()
+    assert storage.DB_PATH.parent == storage.PROJECT_ROOT / "data"

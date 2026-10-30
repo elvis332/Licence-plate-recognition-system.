@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import re
 import threading
+from datetime import datetime, timezone
 from dataclasses import dataclass
 
 import cv2
@@ -33,12 +34,19 @@ class RecognitionUnavailable(RuntimeError):
     pass
 
 
+class RecognitionError(RuntimeError):
+    """Inference engine failed, not merely an unreadable plate."""
+    pass
+
+
 class Recognizer:
     """RapidOCR model is loaded on first use, not on app startup."""
 
     def __init__(self):
         self._engine = None
         self._lock = threading.Lock()
+        self.last_status = "NOT_TESTED"
+        self.last_inference_at = None
 
     def available(self) -> bool:
         try:
@@ -94,10 +102,14 @@ class Recognizer:
                 try:
                     # RapidOCR 3.x accepts OpenCV's BGR numpy array directly.
                     result = engine(crop)
-                except Exception:
-                    continue
+                except Exception as exc:
+                    self.last_status = "ERROR"
+                    raise RecognitionError("OCR_INFERENCE_FAILED") from exc
                 if result is None or result.txts is None:
                     continue
+                if result.scores is None or result.boxes is None:
+                    self.last_status = "ERROR"
+                    raise RecognitionError("OCR_RESULT_INCOMPLETE")
                 candidates = []
                 for text, score, box in zip(result.txts, result.scores, result.boxes):
                     score = float(score)
@@ -124,4 +136,6 @@ class Recognizer:
                                 found[plate] = max(found.get(plate, 0), confidence)
                         except (IndexError, TypeError, ZeroDivisionError):
                             pass
+            self.last_status = "OK"
+            self.last_inference_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
         return [PlateMatch(p, s) for p, s in sorted(found.items(), key=lambda x: -x[1])]

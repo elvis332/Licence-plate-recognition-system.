@@ -8,7 +8,7 @@ from typing import Callable
 
 import cv2
 
-from .recognition import RecognitionUnavailable, Recognizer
+from .recognition import RecognitionUnavailable, RecognitionError, Recognizer
 
 
 @dataclass
@@ -32,10 +32,13 @@ class CameraWorker:
         self._thread = threading.Thread(target=self.run, daemon=True, name=f"lpr-camera-{self.camera['id']}")
         self._thread.start()
 
-    def stop(self):
+    def stop(self) -> bool:
         self.stop_event.set()
-        if self._thread:
+        if self._thread and self._thread.is_alive():
             self._thread.join(timeout=2)
+        # A stalled capture may outlive the timeout; never start another
+        # worker for the same camera until the old thread exits.
+        return not (self._thread and self._thread.is_alive())
 
     def run(self):
         from datetime import datetime, timezone
@@ -85,13 +88,17 @@ class CameraWorker:
                         self.status = "VIDEO_ONLY"
                         self.last_error_code = "OCR_UNAVAILABLE"
                         continue
-                    except Exception:
+                    except (RecognitionError, Exception):
                         self.status = "OCR_ERROR"
-                        self.last_error_code = "OCR_ERROR"
+                        self.last_error_code = "OCR_INFERENCE_FAILED"
                         continue
                     self.status = "LIVE"
                     self.last_error_code = None
+                    if self.stop_event.is_set():
+                        break
                     for match in matches:
+                        if self.stop_event.is_set():
+                            break
                         count, previous = confirmed.get(match.plate, (0, 0.0))
                         count = count + 1 if now - previous <= 12 else 1
                         confirmed[match.plate] = (count, now)
@@ -120,9 +127,13 @@ class CameraManager:
             return
         ident = camera_id if camera_id is not None else camera["id"]
         with self._lock:
-            old = self.workers.pop(ident, None)
+            old = self.workers.get(ident)
             if old:
-                old.stop()
+                if not old.stop():
+                    raise RuntimeError(
+                        "Camera capture is still stopping; retry after the worker exits"
+                    )
+                self.workers.pop(ident, None)
             if camera and camera["enabled"]:
                 worker = CameraWorker(camera, self.recognizer, self.on_match)
                 self.workers[ident] = worker
