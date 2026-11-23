@@ -45,6 +45,12 @@ const text = {
   systemDesc:['Camera telemetry, service readiness and hardware integration status.','攝影機診斷、服務狀態及設備整合進度。'],
   cameraName:['Camera name','攝影機名稱'], cameraSource:['USB index or camera URL','USB 編號或攝影機網址'],
   cameraHelp:['Examples: 0 or rtsp://camera-address/stream','範例：0 或 rtsp://攝影機位址/stream'],
+  editCamera:['Edit camera','編輯攝影機'],
+  sourceKeep:['Leave blank to keep the existing camera stream and credentials.','留空表示保留目前的串流網址及登入憑證。'],
+  roiTitle:['Recognition area · % of full frame','辨識範圍 · 佔畫面百分比'],
+  roiHelp:['OCR examines only the outlined area. Keep 0 / 0 / 100 / 100 to scan the whole view.','OCR 僅分析框選範圍；設定 0 / 0 / 100 / 100 可辨識完整畫面。'],
+  roiLeft:['Left %','左側 %'], roiTop:['Top %','上方 %'],
+  roiWidth:['Width %','寬度 %'], roiHeight:['Height %','高度 %'],
   cameraDirection:['Camera direction','攝影機進出方向'], chooseSite:['Access point','出入口'],
   add:['Add camera','新增攝影機'], cancel:['Cancel','取消'], save:['Save vehicle','儲存車輛'],
   active:['Active','啟用'], inactive:['Inactive','停用'], name:['Vehicle / department','車輛／部門'],
@@ -140,7 +146,7 @@ function EventTable({events,lang,emptyDetail}){
     </tr>):<tr><td colSpan="7"><Empty icon={History} title={t('noEvents',lang)} description={emptyDetail||t('noEventsDesc',lang)}/></td></tr>}</tbody>
   </table></div>
 }
-function CameraCard({camera,lang,onDelete,tick}){
+function CameraCard({camera,lang,onDelete,onEdit,tick}){
   const [broken,setBroken]=useState(false)
   const status=camera.status||'OFFLINE', live=['LIVE','VIDEO_ONLY','OCR_ERROR'].includes(status)
   useEffect(()=>setBroken(false),[tick,camera.id])
@@ -148,10 +154,14 @@ function CameraCard({camera,lang,onDelete,tick}){
     <div className="feed">
       <div className="feed-top"><Tag tone={statusColors[status]||'muted'} icon={Radio}>{status.replaceAll('_',' ')}</Tag><span className="feed-code">{camera.zone}</span></div>
       {live&&!broken?<img alt={'Live preview: '+camera.name} src={'/api/cameras/'+camera.id+'/frame.jpg?t='+tick} onError={()=>setBroken(true)}/>:<div className="feed-empty"><VideoOff size={34}/><span>{t('noFeed',lang)}</span><small>{camera.last_error_code||status}</small></div>}
+      {(camera.roi_left!==0 || camera.roi_top!==0 || camera.roi_width!==100 || camera.roi_height!==100)&&<div className="feed-roi" style={{
+        left:(camera.roi_left??0)+'%',top:(camera.roi_top??0)+'%',
+        width:(camera.roi_width??100)+'%',height:(camera.roi_height??100)+'%'
+      }} title={t('roiTitle',lang)}/>}
       <div className="feed-overlay"><ScanLine size={15}/> {t('liveCam',lang)}</div>
     </div>
     <div className="camera-body">
-      <div className="camera-title"><div><h3>{camera.name}</h3><p>{zoneLabel(camera.zone,lang)} · {dirLabel(camera.direction,lang)}</p></div><button className="icon-button danger-hover" onClick={()=>onDelete(camera)} title={t('remove',lang)}><Trash2 size={16}/></button></div>
+      <div className="camera-title"><div><h3>{camera.name}</h3><p>{zoneLabel(camera.zone,lang)} · {dirLabel(camera.direction,lang)}</p></div><div className="table-actions"><button className="icon-button" onClick={()=>onEdit(camera)} title={t('editCamera',lang)} aria-label={t('editCamera',lang)}><Pencil size={16}/></button><button className="icon-button danger-hover" onClick={()=>onDelete(camera)} title={t('remove',lang)} aria-label={t('remove',lang)}><Trash2 size={16}/></button></div></div>
       <div className="cam-meta"><span><MonitorDot size={14}/> {camera.frame_width&&camera.frame_height?camera.frame_width+' × '+camera.frame_height:'—'}</span><span><RefreshCw size={14}/> {camera.reconnect_count||0} {t('reconnects',lang).toLowerCase()}</span></div>
       <div className="cam-address">{camera.source_label||'—'}</div>
     </div>
@@ -169,7 +179,7 @@ function Dialog({title,onClose,children,desc}){
   </section></div>
 }
 const initialVehicle={plate:'',owner:'',zones:'BOTH',active:true,expires_on:''}
-const initialCamera={name:'',zone:'B1',direction:'UNSPECIFIED',source:'',enabled:true}
+const initialCamera={name:'',zone:'B1',direction:'UNSPECIFIED',source:'',enabled:true,roi_left:0,roi_top:0,roi_width:100,roi_height:100}
 export default function App(){
   const [lang,setLang]=useState(()=>localStorage.getItem('sander-lpr-lang')==='zh'?'zh':'en')
   const [page,setPage]=useState('overview')
@@ -215,8 +225,23 @@ export default function App(){
   }
   const submitCamera=async e=>{
     e.preventDefault();setBusy(true)
-    try{await request('cameras',{method:'POST',csrf,body:camForm});setModal(null);setCamForm(initialCamera);await load()}
-    catch(e){setError(e.message)}finally{setBusy(false)}
+    try{
+      await request(modal?.id?'cameras/'+modal.id:'cameras',{
+        method:modal?.id?'PUT':'POST',csrf,body:{...camForm,source:camForm.source||null}
+      })
+      setModal(null);setCamForm(initialCamera);await load()
+    }catch(e){setError(e.message)}finally{setBusy(false)}
+  }
+  const editCamera=camera=>{
+    // Stream URLs are deliberately never returned to browsers; blank keeps
+    // the source unchanged when camera settings are edited.
+    setCamForm({
+      name:camera.name,zone:camera.zone,direction:camera.direction||'UNSPECIFIED',
+      source:'',enabled:camera.enabled,
+      roi_left:camera.roi_left??0,roi_top:camera.roi_top??0,
+      roi_width:camera.roi_width??100,roi_height:camera.roi_height??100
+    })
+    setModal({type:'camera',id:camera.id})
   }
   const delVehicle=async vehicle=>{
     if(!window.confirm(t('confirmDelete',lang)))return
@@ -252,7 +277,7 @@ export default function App(){
       <nav aria-label={t('nav',lang)}>{navItems.map(([key,Icon,label])=><button key={key} className={'nav-link '+(page===key?'active':'')} onClick={()=>navigate(key)}><Icon size={19} strokeWidth={page===key?2.3:1.8}/><span>{t(label,lang)}</span>{page===key&&<span className="nav-selected"/>}</button>)}</nav>
       <div className="sidebar-spacer"/>
       <div className="sidebar-safety"><div className="safety-head"><ShieldCheck size={17}/>{t('mode',lang)}</div><p>{t('gatesOff',lang)}</p><span className="safety-code"><span className="led orange"/> {t('noHardware',lang)}</span></div>
-      <div className="sidebar-bottom"><span>FACILITY SYSTEMS <b> / 03</b></span><span>v0.3</span></div>
+      <div className="sidebar-bottom"><span>FACILITY SYSTEMS <b> / 03</b></span><span>v0.5</span></div>
     </aside>
     <div className="main-shell">
       <header className="topbar"><div className="breadcrumbs"><button className="icon-button mobile-menu" onClick={()=>setMobileNav(v=>!v)}><Menu size={20}/></button><span className="breadcrumb-parent">{t('site',lang)}</span><ChevronRight size={15}/><strong>{t(page,lang)}</strong></div>
@@ -282,7 +307,7 @@ export default function App(){
         </>}
         {page==='cameras'&&<>
           <div className="section-heading tight"><div><h2>{t('camerasConfigured',lang)}</h2><p>{cameras.length} {t('cameras',lang).toLowerCase()} · {liveCameras} {t('operational',lang).toLowerCase()}</p></div><Tag tone="warn" icon={Info}>{t('observe',lang)}</Tag></div>
-          {cameras.length?<div className="camera-grid">{cameras.map(camera=><CameraCard key={camera.id} camera={camera} tick={tick} lang={lang} onDelete={delCamera}/>)}</div>:<section className="panel"><Empty icon={Camera} title={t('noCameras',lang)} description={t('noCamerasDesc',lang)} action={<button className="button primary" onClick={()=>{setCamForm(initialCamera);setModal({type:'camera'})}}><Plus size={17}/>{t('addCamera',lang)}</button>}/></section>}
+          {cameras.length?<div className="camera-grid">{cameras.map(camera=><CameraCard key={camera.id} camera={camera} tick={tick} lang={lang} onDelete={delCamera} onEdit={editCamera}/>)}</div>:<section className="panel"><Empty icon={Camera} title={t('noCameras',lang)} description={t('noCamerasDesc',lang)} action={<button className="button primary" onClick={()=>{setCamForm(initialCamera);setModal({type:'camera'})}}><Plus size={17}/>{t('addCamera',lang)}</button>}/></section>}
           <section className="panel upload-panel"><div className="panel-header"><div><h2>{t('testImage',lang)}</h2><p>{t('testImageDesc',lang)}</p></div><Tag tone={overview.ocr_status==='OK'?'good':'warn'} icon={Activity}>{t(overview.ocr_status==='OK'?'ocrReady':overview.ocr_status==='ERROR'?'ocrFailed':overview.ocr_installed?'ocrNotTested':'notInstalled',lang)} OCR</Tag></div>
             <form onSubmit={tryImage} className="upload-form"><label className="upload-drop"><UploadCloud size={27}/><strong>{file?file.name:t('chooseImage',lang)}</strong><small>JPEG / PNG / WebP · 6 MB max</small><input type="file" accept="image/jpeg,image/png,image/webp" onChange={e=>setFile(e.target.files[0]||null)}/></label><label className="field"><span>{t('chooseSite',lang)}</span><select value={imageZone} onChange={e=>setImageZone(e.target.value)}><option value="B1">{t('b1',lang)}</option><option value="FRONT">{t('front',lang)}</option></select></label><button disabled={!file||busy} type="submit" className="button primary"><ScanLine size={17}/>{t('runOCR',lang)}</button></form>
             {ocrResult&&<div className="ocr-result"><strong>{t('matches',lang)}</strong>{ocrResult.matches.length?<div className="match-list">{ocrResult.matches.map(m=><div key={m.id}><span className="plate-chip">{m.plate}</span><Tag tone={m.decision==='AUTHORIZED'?'good':'bad'}>{t(m.decision==='AUTHORIZED'?'authorized':'unauthorized',lang)}</Tag><span>{Math.round(m.confidence*100)}%</span></div>)}</div>:<p>{t('noMatch',lang)}</p>}</div>}
@@ -304,7 +329,7 @@ export default function App(){
           <div className="system-warning"><Info size={19}/><div><strong>{t('safeDesign',lang)}</strong><p>{t('safeDesc',lang)}</p></div></div>
         </>}
       </main>
-      <footer><span>© SANDER ELECTRONIC · FACILITY ENGINEERING</span><span>{t('noPrivate',lang)} · v0.3</span></footer>
+      <footer><span>© SANDER ELECTRONIC · FACILITY ENGINEERING</span><span>{t('noPrivate',lang)} · v0.5</span></footer>
     </div>
     {modal?.type==='vehicle'&&<Dialog onClose={()=>setModal(null)} title={t(modal.id?'edit':'addVehicle',lang)} desc={t('vehicleDesc',lang)}>
       <form className="modal-form" onSubmit={submitVehicle}>
@@ -315,13 +340,21 @@ export default function App(){
         <label className="check-field"><input type="checkbox" checked={form.active} onChange={e=>setForm({...form,active:e.target.checked})}/>{t('deactivate',lang)}</label>
         <div className="modal-actions"><button type="button" className="button secondary" onClick={()=>setModal(null)}>{t('cancel',lang)}</button><button type="submit" disabled={busy} className="button primary"><Check size={17}/>{t('save',lang)}</button></div>
       </form></Dialog>}
-    {modal?.type==='camera'&&<Dialog onClose={()=>setModal(null)} title={t('addCamera',lang)} desc={t('cameraDesc',lang)}>
+    {modal?.type==='camera'&&<Dialog onClose={()=>setModal(null)} title={t(modal.id?'editCamera':'addCamera',lang)} desc={t('cameraDesc',lang)}>
       <form onSubmit={submitCamera} className="modal-form">
         <label className="field"><span>{t('cameraName',lang)} *</span><input required maxLength={100} placeholder="B1 Entrance Camera" value={camForm.name} onChange={e=>setCamForm({...camForm,name:e.target.value})}/></label>
         <label className="field"><span>{t('chooseSite',lang)}</span><select value={camForm.zone} onChange={e=>setCamForm({...camForm,zone:e.target.value})}><option value="B1">{t('b1',lang)}</option><option value="FRONT">{t('front',lang)}</option></select></label>
         <label className="field"><span>{t('cameraDirection',lang)}</span><select value={camForm.direction} onChange={e=>setCamForm({...camForm,direction:e.target.value})}><option value="UNSPECIFIED">{t('unassigned',lang)}</option><option value="ENTRY">{t('entry',lang)}</option><option value="EXIT">{t('exit',lang)}</option></select></label>
-        <label className="field"><span>{t('cameraSource',lang)} *</span><input required maxLength={2048} placeholder="0 or rtsp://192.168.1.50/stream" value={camForm.source} onChange={e=>setCamForm({...camForm,source:e.target.value})}/><small>{t('cameraHelp',lang)}</small></label>
-        <div className="modal-actions"><button type="button" className="button secondary" onClick={()=>setModal(null)}>{t('cancel',lang)}</button><button disabled={busy} type="submit" className="button primary"><Plus size={17}/>{t('add',lang)}</button></div>
+        <label className="field"><span>{t('cameraSource',lang)} {!modal.id&&'*'}</span><input required={!modal.id} maxLength={2048} placeholder="0 or rtsp://192.168.1.50/stream" value={camForm.source} onChange={e=>setCamForm({...camForm,source:e.target.value})}/><small>{modal.id?t('sourceKeep',lang):t('cameraHelp',lang)}</small></label>
+        <fieldset className="roi-fieldset"><legend>{t('roiTitle',lang)}</legend>
+          <p>{t('roiHelp',lang)}</p>
+          <div className="roi-fields">{[['roi_left','roiLeft'],['roi_top','roiTop'],['roi_width','roiWidth'],['roi_height','roiHeight']].map(([k,label])=><label key={k} className="field">
+            <span>{t(label,lang)}</span>
+            <input type="number" min={k==='roi_width'||k==='roi_height'?10:0} max={k==='roi_width'||k==='roi_height'?100:90} required value={camForm[k]} onChange={e=>setCamForm({...camForm,[k]:Number(e.target.value)})}/>
+          </label>)}</div>
+        </fieldset>
+        <label className="check-field"><input type="checkbox" checked={camForm.enabled} onChange={e=>setCamForm({...camForm,enabled:e.target.checked})}/>{t('enabled',lang)}</label>
+        <div className="modal-actions"><button type="button" className="button secondary" onClick={()=>setModal(null)}>{t('cancel',lang)}</button><button disabled={busy} type="submit" className="button primary"><Check size={17}/>{t(modal.id?'save':'add',lang)}</button></div>
       </form></Dialog>}
   </div>
 }

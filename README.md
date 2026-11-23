@@ -82,3 +82,10 @@ npm run build
 ```
 
 Automation tests Python 3.11 and 3.13 and compiles the frontend. See docs/ARCHITECTURE.md and docs/IT_QUESTIONS.md.
+
+
+## v0.5 — configurable camera calibration (independent of hardware brands)
+
+The Cameras screen now supports editing saved camera settings **without exposing stored RTSP passwords**. Configure B1/FRONT, ENTRY/EXIT, enabled/disabled, an optional replacement camera stream, and a rectangular **recognition region** measured as percentages of the image. A turquoise outline shows the ROI on a preview. Video preview stays full-frame, while OCR examines the selected area. Leaving the stream field empty on edit preserves the existing source and credentials. The database upgrade retains all previously configured cameras and their logs.
+
+This allows a future camera replacement or new RTSP stream to be configured without rewriting recognition logic. The underlying ordinary-camera OCR has **not** been field-benchmarked; these are calibration facilities, not proof of recognition accuracy. All physical gate outputs remain disconnected.

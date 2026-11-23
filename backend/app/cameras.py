@@ -11,6 +11,25 @@ import cv2
 from .recognition import RecognitionUnavailable, Recognizer
 
 
+def crop_recognition_region(frame, camera: dict):
+    """Hardware-independent plate search ROI; coordinates stored as percentages.
+
+    Preview remains the full image; only the OCR region is restricted.
+    """
+    h, w = frame.shape[:2]
+    if w <= 0 or h <= 0:
+        raise ValueError("Empty camera frame")
+    left = max(0, min(90, int(camera.get("roi_left", 0))))
+    top = max(0, min(90, int(camera.get("roi_top", 0))))
+    width = max(10, min(100, int(camera.get("roi_width", 100))))
+    height = max(10, min(100, int(camera.get("roi_height", 100))))
+    x1, y1 = round(w * left / 100), round(h * top / 100)
+    x2, y2 = round(w * min(100, left + width) / 100), round(h * min(100, top + height) / 100)
+    if x2 <= x1 or y2 <= y1:
+        raise ValueError("Invalid recognition region")
+    return frame[y1:y2, x1:x2]
+
+
 @dataclass
 class CameraWorker:
     camera: dict
@@ -83,7 +102,8 @@ class CameraWorker:
                         continue
                     last_analysis = now
                     try:
-                        matches = self.recognizer.recognize(frame)
+                        region = crop_recognition_region(frame, self.camera)
+                        matches = self.recognizer.recognize(region)
                     except RecognitionUnavailable:
                         self.status = "VIDEO_ONLY"
                         self.last_error_code = "OCR_UNAVAILABLE"

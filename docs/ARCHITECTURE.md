@@ -71,3 +71,10 @@ This is not a verified Taiwan ANPR product. Measure day/night recognition agains
 - Unexpected RapidOCR inference exceptions now surface as failures rather than being interpreted as 'no plate found'; dashboard OCR readiness distinguishes packages installed from successful inference.
 - Database filename resolves relative to the application root, not whichever working directory an IT Windows Service starts from; vehicle expiration dates use the factory's UTC+08:00 calendar day.
 - Still outstanding: browser end-to-end tests; real Taiwan plate precision/recall benchmark; secure production identities, persistent audit logging, camera credential encryption, tested backups/recovery and industrial hardware certification.
+
+
+## Camera configuration layer (v0.5)
+
+Camera settings are stored in the **standalone LPR database**, not EMS. The API supports creating and editing USB/RTSP/HTTP(S) sources, entry/exit direction, active state, and a configurable percentage-based plate recognition region of interest (ROI). Existing camera records migrate automatically to full-frame ROI. Live video preview always shows the complete image, with a visible ROI outline; OCR receives only the selected portion. Camera stream credentials are masked in list responses, and an edited source may be left empty to retain them.
+
+**Why this matters:** a camera make/model or RTSP URL change can be handled in settings, without touching the OCR/authorization/website code. Each video stream still requires a real on-site validation. No hardware-controller adapter is enabled in this release.

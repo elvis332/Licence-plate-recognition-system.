@@ -227,3 +227,64 @@ def test_project_database_path_has_stable_root():
     from backend.app import storage
     assert storage.PROJECT_ROOT == Path(storage.__file__).resolve().parents[2]
     assert storage.DB_PATH.is_absolute()
+
+
+def test_roi_migration_and_crop_uses_only_selected_region(tmp_path, monkeypatch):
+    import sqlite3
+    import numpy as np
+    from backend.app import storage
+    from backend.app.cameras import crop_recognition_region
+
+    old_db = tmp_path / "before_roi.sqlite"
+    cn = sqlite3.connect(old_db)
+    cn.executescript("""
+        CREATE TABLE cameras(id INTEGER PRIMARY KEY, name TEXT, zone TEXT,
+          direction TEXT DEFAULT 'UNSPECIFIED', source TEXT, enabled INTEGER,
+          created_at TEXT);
+        CREATE TABLE events(id INTEGER PRIMARY KEY, plate TEXT, camera_id INTEGER,
+          zone TEXT, direction TEXT DEFAULT 'UNSPECIFIED', decision TEXT,
+          confidence REAL, source_kind TEXT, occurred_at TEXT);
+        INSERT INTO cameras VALUES(1,'Original','B1','ENTRY','0',0,'2026-10-01');
+    """)
+    cn.commit()
+    cn.close()
+    monkeypatch.setattr(storage, "DB_PATH", old_db)
+    storage.init_db()
+    c = storage.one("SELECT * FROM cameras WHERE id=1")
+    assert (c["roi_left"], c["roi_top"], c["roi_width"], c["roi_height"]) == (0,0,100,100)
+    frame = np.arange(100*200*3, dtype=np.uint8).reshape((100,200,3))
+    cropped = crop_recognition_region(frame, {"roi_left":25,"roi_top":20,"roi_width":50,"roi_height":40})
+    assert cropped.shape == (40,100,3)
+    assert np.array_equal(cropped, frame[20:60,50:150])
+    assert crop_recognition_region(frame,c).shape == frame.shape
+
+
+def test_camera_settings_can_change_without_leaking_rtsp_password():
+    with TestClient(app) as client:
+        token = client.post("/api/login", json={"password":"A-unique-test-password-for-CI"}).json()["csrf"]
+        headers = {"x-csrf-token":token}
+        camera = client.post("/api/cameras", headers=headers, json={
+            "name":"B1 camera", "zone":"B1","direction":"ENTRY",
+            "source":"rtsp://viewer:reallySecretPassword@192.168.10.20/stream",
+            "enabled":False
+        })
+        assert camera.status_code == 201, camera.text
+        ident = camera.json()["id"]
+        result = client.put(f"/api/cameras/{ident}", headers=headers, json={
+            "name":"B1 calibrated", "zone":"B1","direction":"ENTRY",
+            "source":None,"enabled":False,
+            "roi_left":20,"roi_top":15,"roi_width":60,"roi_height":50
+        })
+        assert result.status_code == 200, result.text
+        assert result.json()["roi_width"] == 60
+        assert "reallySecretPassword" not in str(result.json())
+        saved = storage.one("SELECT * FROM cameras WHERE id=?", (ident,))
+        assert saved["source"].startswith("rtsp://viewer:reallySecretPassword@")
+        assert saved["roi_left"] == 20
+        assert client.get("/api/cameras").json()[0]["roi_height"] == 50
+        invalid = client.put(f"/api/cameras/{ident}", headers=headers, json={
+            "name":"Bad ROI", "zone":"B1","direction":"ENTRY","enabled":False,
+            "roi_left":70,"roi_top":0,"roi_width":50,"roi_height":100
+        })
+        assert invalid.status_code == 422
+        assert storage.one("SELECT roi_left FROM cameras WHERE id=?", (ident,))["roi_left"] == 20

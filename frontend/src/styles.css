@@ -5,3 +5,12 @@
 @media(max-width:1050px){.camera-grid,.gate-grid{grid-template-columns:1fr}.header-time{display:none}.hero-graphic{display:none}.system-grid{grid-template-columns:1fr 1fr}}
 @media(max-width:790px){.sidebar{position:fixed;left:0;top:0;bottom:0;transform:translateX(-110%);transition:transform .2s;box-shadow:10px 0 30px #1c35431d}.sidebar.sidebar-open{transform:translateX(0)}.nav-backdrop{display:block;position:fixed;inset:0;background:#0c233c77;z-index:13}.mobile-menu{display:inline-flex}.topbar{padding:0 18px;height:64px;flex-basis:64px}.content{padding:25px 18px}.page-title{align-items:flex-start;flex-direction:column}.hero-banner{padding:24px;min-height:190px}.hero-content h2{font-size:20px}.search-field{min-width:0;width:100%}.vehicle-toolbar{flex-wrap:wrap}.vehicle-toolbar .search-field{flex:1 0 100%}.system-grid{grid-template-columns:1fr 1fr}.footer{padding:18px}.gate-visual{height:112px}}
 @media(max-width:520px){.header-actions{gap:5px}.header-actions>.head-button{display:none}.breadcrumbs{gap:6px}.breadcrumb-parent{display:none}.lang-button{padding:8px;font-size:10px}.hero-banner{padding:22px}.hero-pills{gap:6px}.metric-grid{grid-template-columns:1fr 1fr;gap:10px}.stat-card{padding:15px}.stat-value{font-size:27px}.stat-card-top{font-size:10px}.stat-footer{font-size:9px}.mode-pill{font-size:9px}.section-heading{align-items:flex-start}.section-heading .text-button{max-width:115px}.system-grid{grid-template-columns:1fr}.upload-form{grid-template-columns:1fr}.upload-form>.button{grid-column:auto}.panel-header{padding:17px}.gate-detail{flex-wrap:wrap}.gate-meta{flex-wrap:wrap;gap:9px}footer{font-size:8px;flex-direction:column;align-items:flex-start}}
+
+/* Camera calibration settings: no hardware brand assumptions. */
+.feed-roi{position:absolute;z-index:1;pointer-events:none;border:2px solid #67e9cb;box-shadow:0 0 0 100vmax #07182718,inset 0 0 20px #67e9cb16;}
+.roi-fieldset{border:1px solid #e2eaf0;border-radius:10px;padding:14px 15px 15px;margin:0}
+.roi-fieldset legend{color:#41627e;font-weight:800;font-size:12px;padding:0 7px}
+.roi-fieldset p{font-size:11px;color:#8b9da9;line-height:1.5;margin:4px 0 14px}
+.roi-fields{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px}
+.roi-fields .field input{padding:9px 5px;text-align:center}
+@media(max-width:470px){.roi-fields{grid-template-columns:repeat(2,minmax(0,1fr))}}

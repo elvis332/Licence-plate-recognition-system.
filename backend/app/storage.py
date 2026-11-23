@@ -52,6 +52,10 @@ def init_db() -> None:
                 zone TEXT NOT NULL CHECK(zone IN ('B1','FRONT')),
                 direction TEXT NOT NULL DEFAULT 'UNSPECIFIED' CHECK(direction IN ('ENTRY','EXIT','UNSPECIFIED')),
                 source TEXT NOT NULL,
+                roi_left INTEGER NOT NULL DEFAULT 0,
+                roi_top INTEGER NOT NULL DEFAULT 0,
+                roi_width INTEGER NOT NULL DEFAULT 100,
+                roi_height INTEGER NOT NULL DEFAULT 100,
                 enabled INTEGER NOT NULL DEFAULT 1,
                 created_at TEXT NOT NULL
             );
@@ -69,6 +73,14 @@ def init_db() -> None:
             CREATE INDEX IF NOT EXISTS events_time ON events(occurred_at DESC);
             CREATE INDEX IF NOT EXISTS events_plate_time ON events(plate, occurred_at DESC);
         """)
+        # ROI defaults keep old cameras at full-frame without losing configurations.
+        camera_columns = {row["name"] for row in conn.execute("PRAGMA table_info(cameras)")}
+        for field, default in (("roi_left", 0), ("roi_top", 0),
+                               ("roi_width", 100), ("roi_height", 100)):
+            if field not in camera_columns:
+                conn.execute(
+                    f"ALTER TABLE cameras ADD COLUMN {field} INTEGER NOT NULL DEFAULT {default}"
+                )
         # Preserve previously registered cameras and existing event records.
         for table in ("cameras", "events"):
             fields = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
