@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+import math
 import threading
 from datetime import datetime, timezone
 from dataclasses import dataclass
@@ -97,7 +98,14 @@ class Recognizer:
         found: dict[str, float] = {}
         # The engine is not guaranteed to be re-entrant with multiple camera threads.
         with self._lock:
-            engine = self._get_engine()
+            try:
+                engine = self._get_engine()
+            except RecognitionUnavailable:
+                self.last_status = "NOT_INSTALLED"
+                raise
+            except Exception as exc:
+                self.last_status = "ERROR"
+                raise RecognitionError("OCR_INITIALIZATION_FAILED") from exc
             for crop in self._crops(frame):
                 try:
                     # RapidOCR 3.x accepts OpenCV's BGR numpy array directly.
@@ -107,13 +115,14 @@ class Recognizer:
                     raise RecognitionError("OCR_INFERENCE_FAILED") from exc
                 if result is None or result.txts is None:
                     continue
-                if result.scores is None or result.boxes is None:
+                if (result.scores is None or result.boxes is None or
+                        len(result.txts) != len(result.scores) or len(result.txts) != len(result.boxes)):
                     self.last_status = "ERROR"
                     raise RecognitionError("OCR_RESULT_INCOMPLETE")
                 candidates = []
                 for text, score, box in zip(result.txts, result.scores, result.boxes):
                     score = float(score)
-                    if score >= .60:
+                    if math.isfinite(score) and .60 <= score <= 1.0:
                         candidates.append((str(text), score, box))
                 for text, score, _ in candidates:
                     plate = normalize_plate(text)
@@ -125,10 +134,18 @@ class Recognizer:
                         try:
                             ya = sum(p[1] for p in box_a) / len(box_a)
                             yb = sum(p[1] for p in box_b) / len(box_b)
-                            if abs(ya - yb) > crop.shape[0] * .12:
+                            # Only join spatially adjacent groups, not unrelated signs.
+                            ha = max(p[1] for p in box_a) - min(p[1] for p in box_a)
+                            hb = max(p[1] for p in box_b) - min(p[1] for p in box_b)
+                            h = max(ha, hb, 1)
+                            if min(ha, hb) < .5 * h or abs(ya - yb) > .5 * h:
                                 continue
                             xa = sum(p[0] for p in box_a) / len(box_a)
                             xb = sum(p[0] for p in box_b) / len(box_b)
+                            left, right = (box_a, box_b) if xa < xb else (box_b, box_a)
+                            gap = min(p[0] for p in right) - max(p[0] for p in left)
+                            if not -.15 * h <= gap <= 1.5 * h:
+                                continue
                             combined = text_a + text_b if xa < xb else text_b + text_a
                             plate = normalize_plate(combined)
                             confidence = min(score_a, score_b)

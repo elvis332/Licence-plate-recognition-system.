@@ -9,6 +9,7 @@ from typing import Callable
 import cv2
 
 from .recognition import RecognitionUnavailable, Recognizer
+from .tracking import ObservationTracker
 
 
 def crop_recognition_region(frame, camera: dict):
@@ -64,10 +65,26 @@ class CameraWorker:
 
         source = self.camera["source"]
         source = int(source) if str(source).isdigit() else source
-        confirmed: dict[str, tuple[int, float]] = {}
-        last_logged: dict[str, float] = {}
+        tracker = ObservationTracker()
         while not self.stop_event.is_set():
-            cap = cv2.VideoCapture(source)
+            tracker.reset()
+            self.status = "CONNECTING"
+            self.last_frame = None
+            self.last_frame_monotonic = None
+            try:
+                if isinstance(source, str):
+                    cap = cv2.VideoCapture(source, cv2.CAP_FFMPEG, [
+                        cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, 5000,
+                        cv2.CAP_PROP_READ_TIMEOUT_MSEC, 5000,
+                    ])
+                else:
+                    cap = cv2.VideoCapture(source)
+            except Exception:
+                self.status = "OFFLINE"
+                self.last_error_code = "OPEN_FAILED"
+                self.reconnect_count += 1
+                self.stop_event.wait(5)
+                continue
             if not cap.isOpened():
                 self.status = "OFFLINE"
                 self.last_error_code = "OPEN_FAILED"
@@ -75,7 +92,7 @@ class CameraWorker:
                 cap.release()
                 self.stop_event.wait(5)
                 continue
-            self.status = "LIVE"
+            self.status = "CONNECTING"
             last_analysis = 0.0
             try:
                 while not self.stop_event.is_set():
@@ -105,10 +122,12 @@ class CameraWorker:
                         region = crop_recognition_region(frame, self.camera)
                         matches = self.recognizer.recognize(region)
                     except RecognitionUnavailable:
+                        tracker.reset()
                         self.status = "VIDEO_ONLY"
                         self.last_error_code = "OCR_UNAVAILABLE"
                         continue
                     except Exception:
+                        tracker.reset()
                         self.status = "OCR_ERROR"
                         self.last_error_code = "OCR_INFERENCE_FAILED"
                         continue
@@ -116,19 +135,20 @@ class CameraWorker:
                     self.last_error_code = None
                     if self.stop_event.is_set():
                         break
-                    for match in matches:
+                    for match in tracker.observe(matches, time.monotonic()):
                         if self.stop_event.is_set():
                             break
-                        count, previous = confirmed.get(match.plate, (0, 0.0))
-                        count = count + 1 if now - previous <= 12 else 1
-                        confirmed[match.plate] = (count, now)
-                        if count >= 2 and now - last_logged.get(match.plate, -1e10) >= 60:
+                        try:
                             self.on_match(match.plate, self.camera["zone"], self.camera.get("direction", "UNSPECIFIED"), self.camera["id"], match.confidence)
-                            last_logged[match.plate] = now
-                    # Avoid unbounded memory on long-running streams.
-                    for plate, (_, seen) in list(confirmed.items()):
-                        if now - seen > 90:
-                            del confirmed[plate]
+                        except Exception:
+                            self.status = "EVENT_ERROR"
+                            self.last_error_code = "EVENT_WRITE_FAILED"
+                            continue
+                        tracker.mark_logged(match.plate, time.monotonic())
+            except Exception:
+                self.status = "RECONNECTING"
+                self.last_error_code = "CAPTURE_FAILED"
+                self.reconnect_count += 1
             finally:
                 cap.release()
             self.stop_event.wait(3)
@@ -175,7 +195,11 @@ class CameraManager:
         age = (time.monotonic() - worker.last_frame_monotonic
                if worker.last_frame_monotonic is not None else None)
         status = worker.status
-        if status in ("LIVE", "VIDEO_ONLY", "OCR_ERROR") and (age is None or age > 15):
+        if worker.stop_event.is_set():
+            status = "STOPPING" if worker._thread and worker._thread.is_alive() else "STOPPED"
+        elif worker._thread and not worker._thread.is_alive():
+            status = "OFFLINE"
+        if status in ("LIVE", "VIDEO_ONLY", "OCR_ERROR", "EVENT_ERROR") and (age is None or age > 15):
             status = "STALE"
         return {
             "status": status, "last_seen": worker.last_seen,
@@ -188,6 +212,6 @@ class CameraManager:
 
     def jpeg(self, camera_id: int) -> bytes | None:
         worker = self.workers.get(camera_id)
-        if not worker or self.info(camera_id)["status"] not in ("LIVE", "VIDEO_ONLY", "OCR_ERROR"):
+        if not worker or self.info(camera_id)["status"] not in ("LIVE", "VIDEO_ONLY", "OCR_ERROR", "EVENT_ERROR"):
             return None
         return worker.last_frame

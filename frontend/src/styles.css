@@ -14,3 +14,5 @@
 .roi-fields{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px}
 .roi-fields .field input{padding:9px 5px;text-align:center}
 @media(max-width:470px){.roi-fields{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.feed-roi-svg{position:absolute;inset:0;width:100%;height:100%;z-index:1;pointer-events:none}

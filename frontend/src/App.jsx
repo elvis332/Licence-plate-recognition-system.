@@ -148,16 +148,19 @@ function EventTable({events,lang,emptyDetail}){
 }
 function CameraCard({camera,lang,onDelete,onEdit,tick}){
   const [broken,setBroken]=useState(false)
-  const status=camera.status||'OFFLINE', live=['LIVE','VIDEO_ONLY','OCR_ERROR'].includes(status)
+  const status=camera.status||'OFFLINE', live=['LIVE','VIDEO_ONLY','OCR_ERROR','EVENT_ERROR'].includes(status)
   useEffect(()=>setBroken(false),[tick,camera.id])
   return <article className="camera-card">
     <div className="feed">
       <div className="feed-top"><Tag tone={statusColors[status]||'muted'} icon={Radio}>{status.replaceAll('_',' ')}</Tag><span className="feed-code">{camera.zone}</span></div>
       {live&&!broken?<img alt={'Live preview: '+camera.name} src={'/api/cameras/'+camera.id+'/frame.jpg?t='+tick} onError={()=>setBroken(true)}/>:<div className="feed-empty"><VideoOff size={34}/><span>{t('noFeed',lang)}</span><small>{camera.last_error_code||status}</small></div>}
-      {(camera.roi_left!==0 || camera.roi_top!==0 || camera.roi_width!==100 || camera.roi_height!==100)&&<div className="feed-roi" style={{
-        left:(camera.roi_left??0)+'%',top:(camera.roi_top??0)+'%',
-        width:(camera.roi_width??100)+'%',height:(camera.roi_height??100)+'%'
-      }} title={t('roiTitle',lang)}/>}
+      {live&&!broken&&camera.frame_width>0&&camera.frame_height>0&&
+        (camera.roi_left!==0 || camera.roi_top!==0 || camera.roi_width!==100 || camera.roi_height!==100)&&
+        <svg className="feed-roi-svg" viewBox={'0 0 '+camera.frame_width+' '+camera.frame_height} preserveAspectRatio="xMidYMid meet" aria-label={t('roiTitle',lang)}>
+          <rect x={camera.frame_width*(camera.roi_left??0)/100} y={camera.frame_height*(camera.roi_top??0)/100}
+            width={camera.frame_width*(camera.roi_width??100)/100} height={camera.frame_height*(camera.roi_height??100)/100}
+            fill="none" stroke="#67e9cb" strokeWidth="2" vectorEffect="non-scaling-stroke"/>
+        </svg>}
       <div className="feed-overlay"><ScanLine size={15}/> {t('liveCam',lang)}</div>
     </div>
     <div className="camera-body">
@@ -277,7 +280,7 @@ export default function App(){
       <nav aria-label={t('nav',lang)}>{navItems.map(([key,Icon,label])=><button key={key} className={'nav-link '+(page===key?'active':'')} onClick={()=>navigate(key)}><Icon size={19} strokeWidth={page===key?2.3:1.8}/><span>{t(label,lang)}</span>{page===key&&<span className="nav-selected"/>}</button>)}</nav>
       <div className="sidebar-spacer"/>
       <div className="sidebar-safety"><div className="safety-head"><ShieldCheck size={17}/>{t('mode',lang)}</div><p>{t('gatesOff',lang)}</p><span className="safety-code"><span className="led orange"/> {t('noHardware',lang)}</span></div>
-      <div className="sidebar-bottom"><span>FACILITY SYSTEMS <b> / 03</b></span><span>v0.5</span></div>
+      <div className="sidebar-bottom"><span>FACILITY SYSTEMS <b> / 03</b></span><span>v0.6</span></div>
     </aside>
     <div className="main-shell">
       <header className="topbar"><div className="breadcrumbs"><button className="icon-button mobile-menu" onClick={()=>setMobileNav(v=>!v)}><Menu size={20}/></button><span className="breadcrumb-parent">{t('site',lang)}</span><ChevronRight size={15}/><strong>{t(page,lang)}</strong></div>
@@ -329,7 +332,7 @@ export default function App(){
           <div className="system-warning"><Info size={19}/><div><strong>{t('safeDesign',lang)}</strong><p>{t('safeDesc',lang)}</p></div></div>
         </>}
       </main>
-      <footer><span>© SANDER ELECTRONIC · FACILITY ENGINEERING</span><span>{t('noPrivate',lang)} · v0.5</span></footer>
+      <footer><span>© SANDER ELECTRONIC · FACILITY ENGINEERING</span><span>{t('noPrivate',lang)} · v0.6</span></footer>
     </div>
     {modal?.type==='vehicle'&&<Dialog onClose={()=>setModal(null)} title={t(modal.id?'edit':'addVehicle',lang)} desc={t('vehicleDesc',lang)}>
       <form className="modal-form" onSubmit={submitVehicle}>

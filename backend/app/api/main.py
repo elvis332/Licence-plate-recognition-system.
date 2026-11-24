@@ -337,7 +337,10 @@ def update_camera(camera_id: int, data: CameraUpdate, session=Depends(require_au
 
 @app.delete("/api/cameras/{camera_id}")
 def delete_camera(camera_id: int, session=Depends(require_auth)):
-    cameras.restart(camera_id=camera_id)
+    try:
+        cameras.restart(camera_id=camera_id)
+    except RuntimeError as exc:
+        raise HTTPException(409, str(exc)) from None
     with storage.db() as conn:
         if not conn.execute("DELETE FROM cameras WHERE id=?", (camera_id,)).rowcount:
             raise HTTPException(404, "Camera not found")
@@ -376,7 +379,10 @@ def overview(session=Depends(require_auth)):
     )
     return {
         "mode": "OBSERVE_ONLY",
-        "registered_vehicles": storage.one("SELECT COUNT(*) AS n FROM vehicles WHERE active=1")["n"],
+        "registered_vehicles": storage.one(
+            "SELECT COUNT(*) AS n FROM vehicles WHERE active=1 AND (expires_on IS NULL OR expires_on>=?)",
+            (datetime.now(timezone(timedelta(hours=8))).date().isoformat(),),
+        )["n"],
         "cameras": len(cameras.workers),
         "healthy_cameras": sum(
             cameras.info(camera_id)["status"] in ("LIVE", "VIDEO_ONLY")
@@ -415,13 +421,19 @@ async def recognize_image(
     payload = await file.read(6 * 1024 * 1024 + 1)
     if len(payload) > 6 * 1024 * 1024:
         raise HTTPException(413, "Maximum image size is 6 MB")
-    frame = cv2.imdecode(np.frombuffer(payload, dtype=np.uint8), cv2.IMREAD_COLOR)
+    if not payload:
+        raise HTTPException(422, "Image is empty")
+    try:
+        frame = cv2.imdecode(np.frombuffer(payload, dtype=np.uint8), cv2.IMREAD_COLOR)
+    except cv2.error:
+        raise HTTPException(422, "Unable to decode image") from None
     if frame is None:
         raise HTTPException(422, "Unable to decode image")
     if frame.shape[0] * frame.shape[1] > 20_000_000:
         raise HTTPException(413, "Image dimensions are too large")
     try:
-        matches = recognizer.recognize(frame)
+        from starlette.concurrency import run_in_threadpool
+        matches = await run_in_threadpool(recognizer.recognize, frame)
     except RecognitionUnavailable as exc:
         raise HTTPException(503, str(exc)) from None
     except RecognitionError:
