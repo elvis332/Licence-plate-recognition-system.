@@ -18,6 +18,7 @@ import numpy as np
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
+from fastapi.exceptions import RequestValidationError
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator, model_validator
 
@@ -76,6 +77,14 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="Sander Facility Engineering | License Plate Recognition", version="0.7.0",
               lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 app.mount("/assets", StaticFiles(directory=WEB / "assets", check_dir=False), name="assets")
+
+
+@app.exception_handler(RequestValidationError)
+async def safe_validation_errors(request: Request, exc: RequestValidationError):
+    # Validation errors otherwise echo submitted values (including passwords and
+    # RTSP credentials). Return only field location and a safe generic message.
+    return JSONResponse(status_code=422, content={"detail":"Invalid input; check the required fields",
+        "fields":[{"location":list(error.get("loc",())), "type":error.get("type","invalid")} for error in exc.errors()]})
 
 
 @app.middleware("http")

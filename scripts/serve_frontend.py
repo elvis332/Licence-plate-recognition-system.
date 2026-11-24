@@ -85,7 +85,7 @@ class Handler(SimpleHTTPRequestHandler):
 def main():
     if not (DIST / "index.html").is_file():
         raise SystemExit("Frontend missing: cd frontend && npm install && npm run build")
-    if os.getenv("LPR_LOCAL_NO_AUTH", "true").lower() in ("true", "1", "yes"):
+    if os.getenv("LPR_LOCAL_NO_AUTH", "true").strip().lower() in ("true", "1", "yes"):
         if WEB_HOST not in ("127.0.0.1", "::1", "localhost"):
             raise SystemExit(
                 "Refusing public bind while LPR_LOCAL_NO_AUTH=true. "

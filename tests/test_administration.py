@@ -100,3 +100,15 @@ def test_local_pilot_can_create_named_admin(monkeypatch):
         resp=client.post("/api/users",json={"username":"facility","password":PASSWORD,"role":"ADMIN"})
         assert resp.status_code==201,resp.text
         assert client.get("/api/audit").json()[0]["actor"]=="LOCAL_PILOT"
+
+def test_validation_does_not_echo_password_or_camera_source():
+    with TestClient(app) as client:
+        headers=login(client,"admin",BOOTSTRAP)
+        invalid=client.post("/api/users",headers=headers,json={
+            "username":"bad username","password":"short-secret","role":"ADMIN"})
+        assert invalid.status_code==422
+        assert "short-secret" not in invalid.text
+        invalid=client.post("/api/cameras",headers=headers,json={
+            "name":"Test","zone":"B1","source":"invalid://user:camera-secret@host"})
+        assert invalid.status_code==422
+        assert "camera-secret" not in invalid.text

@@ -366,7 +366,7 @@ export default function App(){
     try{setSession(await request('login',{method:'POST',body:{username,password}}));setPassword('')}
     catch(e){setLoginError(e.message)}finally{setBusy(false)}
   }
-  const logout=async()=>{try{await request('logout',{method:'POST',csrf})}catch{}setSession(null)}
+  const logout=async()=>{try{await request('logout',{method:'POST',csrf})}catch{}setSession(null);setPage('overview')}
   const navigate=target=>{setPage(target);setMobileNav(false)}
   if(!session)return <div className="auth-screen"><div className="auth-card"><Brand lang={lang}/><div className="auth-hero"><ShieldCheck size={27}/></div><h1>{t('signIn',lang)}</h1><p>{t('app',lang)}</p><form onSubmit={login}><label>{t('username',lang)}<input required autoComplete="username" value={username} onChange={e=>setUsername(e.target.value)}/></label><label>{t('password',lang)}<input type="password" autoFocus required value={password} onChange={e=>setPassword(e.target.value)}/></label><button type="submit" disabled={busy} className="button primary full">{t('signInBtn',lang)} <ArrowRight size={17}/></button>{loginError&&<p className="field-error">{loginError}</p>}</form></div></div>
   const {overview,events,cameras,accessPoints}=data
