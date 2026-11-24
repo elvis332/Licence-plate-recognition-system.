@@ -31,6 +31,10 @@ class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(DIST), **kwargs)
 
+    def log_message(self, format, *args):
+        # Do not include access URLs or plate search queries in service logs.
+        return
+
     def do_GET(self):
         if self.path.startswith("/api/"):
             return self.proxy_api()

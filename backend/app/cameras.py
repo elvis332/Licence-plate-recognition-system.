@@ -10,6 +10,7 @@ import cv2
 
 from .recognition import RecognitionUnavailable, Recognizer
 from .tracking import ObservationTracker
+from .devices.camera_source import open_camera
 
 
 def crop_recognition_region(frame, camera: dict):
@@ -72,13 +73,7 @@ class CameraWorker:
             self.last_frame = None
             self.last_frame_monotonic = None
             try:
-                if isinstance(source, str):
-                    cap = cv2.VideoCapture(source, cv2.CAP_FFMPEG, [
-                        cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, 5000,
-                        cv2.CAP_PROP_READ_TIMEOUT_MSEC, 5000,
-                    ])
-                else:
-                    cap = cv2.VideoCapture(source)
+                cap = open_camera(source)
             except Exception:
                 self.status = "OFFLINE"
                 self.last_error_code = "OPEN_FAILED"

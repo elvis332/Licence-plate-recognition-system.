@@ -1,0 +1,34 @@
+from pathlib import Path
+from scripts.check_deployment import check,settings
+import sqlite3
+import pytest
+
+@pytest.fixture
+def clean_env(monkeypatch):
+    for key in ["LPR_API_PORT","LPR_WEB_PORT","LPR_WEB_HOST","LPR_LOCAL_NO_AUTH","LPR_SECURE_COOKIES","LPR_DB_PATH"]:
+        monkeypatch.delenv(key,raising=False)
+
+def test_server_preflight_rejects_pilot_and_ems_ports(tmp_path,clean_env):
+    (tmp_path/".env").write_text("LPR_LOCAL_NO_AUTH=true\nLPR_API_PORT=8000\nLPR_WEB_PORT=5173\n")
+    result=check(tmp_path,server=True)
+    assert not result["ok"]
+    assert any("passwordless" in s for s in result["issues"])
+    assert any("non-EMS" in s for s in result["issues"])
+
+def test_server_preflight_requires_named_admin_and_dist(tmp_path,clean_env):
+    db=tmp_path/"isolated.db"
+    with sqlite3.connect(db) as con:
+        con.execute("CREATE TABLE users (role TEXT,active INTEGER)")
+        con.execute("INSERT INTO users VALUES ('ADMIN',1)")
+    (tmp_path/".env").write_text(
+        f"LPR_DB_PATH={db.as_posix()}\nLPR_API_PORT=8001\nLPR_WEB_PORT=5174\n"
+        "LPR_LOCAL_NO_AUTH=false\nLPR_SECURE_COOKIES=true\nLPR_WEB_HOST=127.0.0.1\n")
+    assert not check(tmp_path,server=True)["ok"]
+    (tmp_path/"frontend/dist").mkdir(parents=True)
+    (tmp_path/"frontend/dist/index.html").write_text("built")
+    assert check(tmp_path,server=True)["ok"]
+
+def test_port_collision_rejected(tmp_path,clean_env):
+    (tmp_path/".env").write_text("LPR_API_PORT=8001\nLPR_WEB_PORT=8001\n")
+    with pytest.raises(ValueError):
+        settings(tmp_path)

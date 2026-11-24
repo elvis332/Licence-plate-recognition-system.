@@ -93,3 +93,6 @@ This allows a future camera replacement or new RTSP stream to be configured with
 ## v0.7 Administration and retained history
 
 The Access Events page provides server-side filters, pagination, Taiwan-local date ranges and Excel export (maximum 10,000 matching retained records). Reports distinguish CAMERA and TEST observations and do not claim actual vehicle passages. See docs/ADMINISTRATION.md for named account setup, permission boundaries and audit limitations.
+
+## v0.8 — IT handover candidate
+Review docs/VALEN_HANDOVER.md first. The UI now separates translation strings, API client, shared components and administration/history pages. Camera acquisition is isolated in backend/app/devices/camera_source.py. The existing localhost workflow remains available. Server deployment uses independent WinSW services, explicit preflight, and a Windows offline-build/install workflow. No actual Windows installation or offline OCR commissioning is implied. Review on a feature branch before any company deployment.

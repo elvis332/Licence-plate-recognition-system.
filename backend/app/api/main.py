@@ -1,4 +1,4 @@
-"""Sander LPR v0.1 — independent, observation-only facility engineering service."""
+"""Sander LPR — independent, observation-only facility engineering service."""
 from __future__ import annotations
 
 import hashlib
@@ -22,7 +22,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-load_dotenv()
+load_dotenv(Path(__file__).resolve().parents[3] / ".env")
 from .. import storage, accounts, reports  # noqa: E402 — environment loaded before DB path
 from ..cameras import CameraManager  # noqa: E402
 from ..recognition import Recognizer, RecognitionUnavailable, RecognitionError, is_valid_plate, normalize_plate  # noqa: E402
@@ -74,7 +74,7 @@ async def lifespan(app: FastAPI):
         cameras.shutdown()
 
 
-app = FastAPI(title="Sander Facility Engineering | License Plate Recognition", version="0.7.0",
+app = FastAPI(title="Sander Facility Engineering | License Plate Recognition", version="0.8.0",
               lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 app.mount("/assets", StaticFiles(directory=WEB / "assets", check_dir=False), name="assets")
 
@@ -586,6 +586,10 @@ def access_points(session=Depends(require_auth)):
 
 @app.get("/api/health")
 def health():
+    try:
+        storage.one("SELECT 1 AS ready")
+    except sqlite3.Error:
+        return JSONResponse(status_code=503, content={"service":"sander-lpr","status":"degraded","mode":"OBSERVE_ONLY"})
     return {"service": "sander-lpr", "status": "ok", "mode": "OBSERVE_ONLY"}
 
 
