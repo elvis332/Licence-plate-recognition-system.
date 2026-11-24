@@ -99,3 +99,6 @@ Review docs/VALEN_HANDOVER.md first. The UI now separates translation strings, A
 
 ## v0.9 — modular maintenance and reproducible handover candidate
 All main views now live in frontend/src/pages/. FastAPI routes are separated in backend/app/api/routes/; the entry point and API contract remain unchanged. Service diagnostics identify camera IDs and state/error codes. The versioned release builder packages reviewed tracked source and compiled UI with SHA-256 manifest, excluding runtime data. See docs/VALEN_HANDOVER.md and docs/RELEASE.md. Windows offline wheel preparation and physical tests remain separate acceptance steps.
+
+## v0.10 — operational readiness candidate
+System Health separates fresh video from successful OCR inference and displays current faults for enabled cameras. Missing workers, stale frames, stale inference and event write failures are visible; disabled cameras do not generate false alarms. This is a current status view, not persistent incident history or external notifications. See docs/OPERATIONS.md for simulated tests and backup recovery drill.

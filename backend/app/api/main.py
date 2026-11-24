@@ -48,7 +48,7 @@ async def lifespan(app: FastAPI):
         logger.info('SERVICE_STOPPED')
 
 
-app = FastAPI(title="Sander Facility Engineering | License Plate Recognition", version="0.9.0",
+app = FastAPI(title="Sander Facility Engineering | License Plate Recognition", version="0.10.0",
               lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 app.mount("/assets", StaticFiles(directory=WEB / "assets", check_dir=False), name="assets")
 

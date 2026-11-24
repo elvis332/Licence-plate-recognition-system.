@@ -1,4 +1,11 @@
 export const MESSAGES = {
+  dataUnavailable:['Connection unavailable / not yet verified','連線異常／尚未驗證'],
+  cameraAlerts:['Camera health alerts','攝影機狀態警示'],
+  recognitionReady:['Recognition responding','辨識正常'],
+  issueCode:['Diagnostic code','診斷代碼'],
+  noEnabledCameras:['No enabled cameras; recognition is not commissioned.','尚無啟用攝影機；辨識尚未驗收。'],
+  noCurrentAlerts:['No current camera faults detected.','目前未偵測到攝影機異常。'],
+  cameraStarting:['Camera initialization or recognition check in progress.','攝影機初始化或辨識檢查中。'],
   accounts:['Accounts & audit','帳號與稽核'], username:['Username','使用者名稱'],
   role:['Role','權限角色'], adminRole:['Administrator','管理員'],
   operatorRole:['Operator','操作員'], viewerRole:['Viewer','唯讀人員'],

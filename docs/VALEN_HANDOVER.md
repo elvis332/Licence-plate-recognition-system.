@@ -60,3 +60,6 @@ and security approval. No automatic gate operations or changes to EMS.
 
 ## Versioned handover
 On a clean reviewed checkout, run python -m scripts.build_release --output release/ to create a review ZIP from tracked allowlisted source plus the compiled frontend. It excludes local secrets, databases, logs, photos and service binaries. For the offline Windows candidate, use --offline after prepare_offline.ps1; this requires the approved logo, resolved requirements and wheels. Each ZIP contains a manifest of file SHA-256 hashes, version and source commit, with an external ZIP SHA-256 file. Verify using python -m scripts.verify_release <zip>. The review ZIP is not an offline install package. Review logs/services: camera messages contain ID, state and error code, never intentionally include source URL or plate text. Underlying third-party native library output may still contain sensitive information; IT must restrict logs. Actual Windows recovery and offline OCR inference remain acceptance gates.
+
+## v0.10 operational checks
+See docs/OPERATIONS.md for live diagnostics, simulation tests and isolated backup recovery checks. Browser smoke testing is an explicit CI stage. Windows services and real CCTV remain uncommissioned. The original feature branch name is retained for review continuity.

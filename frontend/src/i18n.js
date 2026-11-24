@@ -11,5 +11,5 @@ export const dateDisplay = (iso,lang) => {
 }
 export const zoneLabel = (z,lang) => z==='B1' ? t('b1',lang) : z==='FRONT' ? t('front',lang) : t('both',lang)
 export const dirLabel = (d,lang) => t(d==='ENTRY'?'entry':d==='EXIT'?'exit':'unassigned',lang)
-export const statusColors = {LIVE:'good',VIDEO_ONLY:'warn',STALE:'warn',CONNECTING:'warn',RECONNECTING:'warn',OCR_ERROR:'bad',OFFLINE:'bad',DISABLED:'muted'}
+export const statusColors = {LIVE:'good',VIDEO_ONLY:'warn',STALE:'warn',CONNECTING:'warn',RECONNECTING:'warn',EVENT_ERROR:'bad',STOPPING:'warn',STOPPED:'bad',OCR_ERROR:'bad',OFFLINE:'bad',DISABLED:'muted'}
 

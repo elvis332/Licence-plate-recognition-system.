@@ -24,6 +24,8 @@ export default function App(){
   const [page,setPage]=useState('overview')
   const [mobileNav,setMobileNav]=useState(false)
   const [session,setSession]=useState(null)
+  const [checkingSession,setCheckingSession]=useState(true)
+  const [connectionFailed,setConnectionFailed]=useState(false)
   const [password,setPassword]=useState('')
   const [username,setUsername]=useState('admin')
   const [loginError,setLoginError]=useState('')
@@ -47,10 +49,17 @@ export default function App(){
       const [overview,vehicles,cameras,events,accessPoints]=await Promise.all([
         request('overview'),request('vehicles'),request('cameras'),request('events?limit=200'),request('access-points')
       ])
-      setData({overview,vehicles,cameras,events,accessPoints});setLastUpdate(new Date());setError('')
-    }catch(e){setError(e.message);if(e.status===401||e.status===403)setSession(null)}
+      setData({overview,vehicles,cameras,events,accessPoints});setLastUpdate(new Date());setError('');setConnectionFailed(false)
+    }catch(e){setError(e.message);setConnectionFailed(true);if(e.status===401||e.status===403){setSession(null);setPage('overview');setData({overview:{},vehicles:[],cameras:[],events:[],accessPoints:[]});setLastUpdate(null)}}
   },[session])
-  useEffect(()=>{request('me').then(setSession).catch(e=>{setSession(null);setLoginError('')})},[])
+  const checkSession=useCallback(()=>{
+    setCheckingSession(true);setLoginError('')
+    return request('me').then(s=>{setSession(s);setConnectionFailed(false)}).catch(e=>{
+      setSession(null);setConnectionFailed(e.status!==401&&e.status!==403)
+      if(e.status!==401&&e.status!==403)setLoginError(e.message)
+    }).finally(()=>setCheckingSession(false))
+  },[])
+  useEffect(()=>{checkSession()},[checkSession])
   useEffect(()=>{if(!session)return;load();const timer=setInterval(load,10000);return()=>clearInterval(timer)},[load,session])
   useEffect(()=>{if(!session)return;const timer=setInterval(()=>setTick(v=>v+1),3500);return()=>clearInterval(timer)},[session])
   const authorized=useMemo(()=>data.vehicles.filter(v=>v.active),[data.vehicles])
@@ -106,6 +115,7 @@ export default function App(){
   }
   const logout=async()=>{try{await request('logout',{method:'POST',csrf})}catch{}setSession(null);setPage('overview')}
   const navigate=target=>{setPage(target);setMobileNav(false)}
+  if(checkingSession||(!session&&connectionFailed))return <div className="auth-screen"><div className="auth-card"><Brand lang={lang}/><h1>{t(checkingSession?'checking':'dataUnavailable',lang)}</h1>{loginError&&<p className="field-error">{loginError}</p>}{!checkingSession&&<button className="button primary full" onClick={checkSession}>{t('tryAgain',lang)}</button>}</div></div>
   if(!session)return <div className="auth-screen"><div className="auth-card"><Brand lang={lang}/><div className="auth-hero"><ShieldCheck size={27}/></div><h1>{t('signIn',lang)}</h1><p>{t('app',lang)}</p><form onSubmit={login}><label>{t('username',lang)}<input required autoComplete="username" value={username} onChange={e=>setUsername(e.target.value)}/></label><label>{t('password',lang)}<input type="password" autoFocus required value={password} onChange={e=>setPassword(e.target.value)}/></label><button type="submit" disabled={busy} className="button primary full">{t('signInBtn',lang)} <ArrowRight size={17}/></button>{loginError&&<p className="field-error">{loginError}</p>}</form></div></div>
   const {overview,events,cameras,accessPoints}=data
   const canManage=session.role==='ADMIN'
@@ -119,7 +129,7 @@ export default function App(){
       <nav aria-label={t('nav',lang)}>{navItems.filter(([key])=>key!=='accounts'||canManage).map(([key,Icon,label])=><button key={key} className={'nav-link '+(page===key?'active':'')} onClick={()=>navigate(key)}><Icon size={19} strokeWidth={page===key?2.3:1.8}/><span>{t(label,lang)}</span>{page===key&&<span className="nav-selected"/>}</button>)}</nav>
       <div className="sidebar-spacer"/>
       <div className="sidebar-safety"><div className="safety-head"><ShieldCheck size={17}/>{t('mode',lang)}</div><p>{t('gatesOff',lang)}</p><span className="safety-code"><span className="led orange"/> {t('noHardware',lang)}</span></div>
-      <div className="sidebar-bottom"><span>FACILITY SYSTEMS <b> / 03</b></span><span>v0.9</span></div>
+      <div className="sidebar-bottom"><span>FACILITY SYSTEMS <b> / 03</b></span><span>v0.10</span></div>
     </aside>
     <div className="main-shell">
       <header className="topbar"><div className="breadcrumbs"><button className="icon-button mobile-menu" onClick={()=>setMobileNav(v=>!v)}><Menu size={20}/></button><span className="breadcrumb-parent">{t('site',lang)}</span><ChevronRight size={15}/><strong>{t(page,lang)}</strong></div>
@@ -133,9 +143,9 @@ export default function App(){
         {page==='vehicles'&&<VehiclesPage lang={lang} vehicles={data.vehicles} authorized={authorized} filteredVehicles={filteredVehicles} search={search} setSearch={setSearch} canOperate={canOperate} editVehicle={v=>{setForm({...v,expires_on:v.expires_on||''});setModal({type:'vehicle',id:v.id})}} delVehicle={delVehicle} addVehicle={()=>{setForm(initialVehicle);setModal({type:'vehicle'})}}/>}
         {page==='activity'&&<HistoryPanel lang={lang} canExport={canOperate}/>}
         {page==='accounts'&&canManage&&<AccountsPanel lang={lang} session={session}/>} 
-        {page==='system'&&<SystemPage lang={lang} overview={overview} cameras={cameras} accessPoints={accessPoints} load={load}/>}
+        {page==='system'&&<SystemPage lang={lang} overview={overview} cameras={cameras} accessPoints={accessPoints} load={load} lastUpdate={lastUpdate} connectionFailed={connectionFailed}/>}
       </main>
-      <footer><span>© SANDER ELECTRONIC · FACILITY ENGINEERING</span><span>{t('noPrivate',lang)} · v0.9</span></footer>
+      <footer><span>© SANDER ELECTRONIC · FACILITY ENGINEERING</span><span>{t('noPrivate',lang)} · v0.10</span></footer>
     </div>
     {modal?.type==='vehicle'&&<Dialog onClose={()=>setModal(null)} title={t(modal.id?'edit':'addVehicle',lang)} desc={t('vehicleDesc',lang)}>
       <form className="modal-form" onSubmit={submitVehicle}>

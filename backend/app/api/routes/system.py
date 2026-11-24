@@ -11,6 +11,7 @@ from ... import storage
 
 from ..runtime import cameras, recognizer
 from ..security import require_auth
+from ...diagnostics import camera_diagnostics
 
 from fastapi import APIRouter
 
@@ -26,17 +27,16 @@ def overview(session=Depends(require_auth)):
         "SUM(CASE WHEN decision='DENIED' THEN 1 ELSE 0 END) AS denied "
         "FROM events WHERE occurred_at>=? AND source_kind='CAMERA'", (since,),
     )
+    health = camera_diagnostics(storage.rows("SELECT id,name,zone,enabled FROM cameras ORDER BY id"),cameras.info)
     return {
         "mode": "OBSERVE_ONLY",
+        "diagnostics": health,
         "registered_vehicles": storage.one(
             "SELECT COUNT(*) AS n FROM vehicles WHERE active=1 AND (expires_on IS NULL OR expires_on>=?)",
             (datetime.now(timezone(timedelta(hours=8))).date().isoformat(),),
         )["n"],
-        "cameras": len(cameras.workers),
-        "healthy_cameras": sum(
-            cameras.info(camera_id)["status"] in ("LIVE", "VIDEO_ONLY")
-            for camera_id in cameras.workers
-        ),
+        "cameras": health["enabled"],
+        "healthy_cameras": health["video_healthy"],
         "events_24h": stats["total"] or 0,
         "authorized_24h": stats["authorized"] or 0,
         "denied_24h": stats["denied"] or 0,
