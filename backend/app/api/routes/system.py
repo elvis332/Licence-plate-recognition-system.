@@ -4,7 +4,6 @@ from datetime import date, datetime, timedelta, timezone
 
 import sqlite3
 
-import numpy as np
 from fastapi import Depends
 from fastapi.responses import JSONResponse
 

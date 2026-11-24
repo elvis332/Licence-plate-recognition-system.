@@ -1,7 +1,7 @@
 import React from 'react'
 import { Camera, CheckCircle2, CircleAlert, Info, LockKeyhole, RefreshCw, Server, ScanLine } from 'lucide-react'
-import {t,dateDisplay,zoneLabel,statusColors} from '../i18n.js'
-import {Tag,Empty,Stat} from '../components/Common.jsx'
+import { t, dateDisplay, statusColors } from '../i18n.js'
+import { Tag, Empty } from '../components/Common.jsx'
 
 export default function SystemPage({lang,overview,cameras,accessPoints,load}){
   return <>

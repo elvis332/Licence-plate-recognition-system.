@@ -8,7 +8,6 @@ import secrets
 
 import time
 
-import numpy as np
 from fastapi import Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field

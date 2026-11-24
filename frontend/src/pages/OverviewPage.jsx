@@ -1,7 +1,7 @@
 import React from 'react'
 import { ArrowRight, Building2, Camera, LockKeyhole, MonitorDot, ShieldCheck, ShieldX, CarFront, ScanLine } from 'lucide-react'
-import {t,dateDisplay,zoneLabel,statusColors} from '../i18n.js'
-import {Tag,Empty,Stat} from '../components/Common.jsx'
+import { t } from '../i18n.js'
+import { Tag, Stat } from '../components/Common.jsx'
 import EventTable from '../components/EventTable.jsx'
 
 export default function OverviewPage({lang,overview,cameras,liveCameras,events,navigate}){

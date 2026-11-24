@@ -1,7 +1,7 @@
 import React from 'react'
 import { Plus, Search, Trash2, CarFront, Pencil } from 'lucide-react'
-import {t,dateDisplay,zoneLabel,statusColors} from '../i18n.js'
-import {Tag,Empty,Stat} from '../components/Common.jsx'
+import { t, zoneLabel } from '../i18n.js'
+import { Tag, Empty } from '../components/Common.jsx'
 
 export default function VehiclesPage({lang,vehicles,authorized,filteredVehicles,search,setSearch,canOperate,editVehicle,delVehicle,addVehicle}){
   return <>

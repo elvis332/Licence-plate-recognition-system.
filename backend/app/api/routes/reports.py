@@ -3,7 +3,6 @@ from __future__ import annotations
 from datetime import date
 from typing import Literal
 
-import numpy as np
 from fastapi import Depends, HTTPException, Query, Response
 
 from ... import storage, accounts, reports

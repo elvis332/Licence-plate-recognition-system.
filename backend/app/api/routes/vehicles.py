@@ -5,7 +5,6 @@ from typing import Literal
 
 import sqlite3
 
-import numpy as np
 from fastapi import Depends, HTTPException
 
 from pydantic import BaseModel, Field, field_validator

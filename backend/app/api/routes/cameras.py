@@ -4,7 +4,6 @@ from __future__ import annotations
 from typing import Literal
 from urllib.parse import urlsplit
 
-import numpy as np
 from fastapi import Depends, HTTPException, Response
 
 from pydantic import BaseModel, Field, field_validator, model_validator

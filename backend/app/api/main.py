@@ -1,37 +1,32 @@
 """Sander LPR — independent, observation-only facility engineering service."""
 from __future__ import annotations
 
-import hashlib
-import hmac
+import logging
 import os
-import secrets
-import sqlite3
-import time
 from contextlib import asynccontextmanager
-from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from typing import Literal
-from urllib.parse import urlsplit
 
-import cv2
-import numpy as np
 from dotenv import load_dotenv
-from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field, field_validator, model_validator
-
-load_dotenv(Path(__file__).resolve().parents[3] / ".env")
-from .. import storage, accounts, reports  # noqa: E402 — environment loaded before DB path
-from ..cameras import CameraManager  # noqa: E402
-from ..recognition import Recognizer, RecognitionUnavailable, RecognitionError, is_valid_plate, normalize_plate  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[3]
 WEB = ROOT / "frontend" / "dist"
-from .runtime import cameras, recognizer
-from .security import local_passwordless_mode, sessions, login_attempts
-from .routes import auth, vehicles, cameras as camera_routes, history, accounts as account_routes, reports as report_routes, recognition, system
+load_dotenv(ROOT / ".env")
+
+# Load configuration before importing persistence and the shared runtime.
+from .. import accounts, storage  # noqa: E402
+from .runtime import cameras  # noqa: E402
+from .security import local_passwordless_mode, sessions, login_attempts  # noqa: E402
+from .routes import (  # noqa: E402
+    auth, vehicles, cameras as camera_routes, history,
+    accounts as account_routes, reports as report_routes, recognition, system,
+)
+
+logger = logging.getLogger("sander-lpr.api")
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -45,10 +40,12 @@ async def lifespan(app: FastAPI):
     storage.purge_old_events()
     for camera in storage.rows("SELECT * FROM cameras WHERE enabled=1"):
         cameras.restart(camera=camera)
+    logger.info('SERVICE_STARTED mode=OBSERVE_ONLY')
     try:
         yield
     finally:
         cameras.shutdown()
+        logger.info('SERVICE_STOPPED')
 
 
 app = FastAPI(title="Sander Facility Engineering | License Plate Recognition", version="0.9.0",
@@ -76,8 +73,7 @@ async def add_security_headers(request: Request, call_next):
             accounts.audit(actor,request.method,path,response.status_code)
         except Exception:
             # Do not misreport a completed change as failed, or log request data.
-            import logging
-            logging.getLogger("sander-lpr").error("AUDIT_WRITE_FAILED")
+            logger.error("AUDIT_WRITE_FAILED")
             response.headers["X-LPR-Audit"] = "write-failed"
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"

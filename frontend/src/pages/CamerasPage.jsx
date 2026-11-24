@@ -1,7 +1,7 @@
 import React from 'react'
 import { Activity, Camera, Info, Plus, UploadCloud, ScanLine } from 'lucide-react'
-import {t,dateDisplay,zoneLabel,statusColors} from '../i18n.js'
-import {Tag,Empty,Stat} from '../components/Common.jsx'
+import { t } from '../i18n.js'
+import { Tag, Empty } from '../components/Common.jsx'
 import CameraCard from '../components/CameraCard.jsx'
 
 export default function CamerasPage({lang,cameras,liveCameras,tick,delCamera,editCamera,canManage,canOperate,addCamera,overview,tryImage,file,setFile,imageZone,setImageZone,busy,ocrResult}){

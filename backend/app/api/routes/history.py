@@ -1,12 +1,10 @@
 """history API routes."""
 from __future__ import annotations
 
-import numpy as np
 from fastapi import Depends
 
 from ... import storage
 
-from ..runtime import cameras
 from ..security import require_auth
 
 from fastapi import APIRouter
