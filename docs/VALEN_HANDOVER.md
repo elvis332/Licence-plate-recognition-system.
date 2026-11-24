@@ -1,4 +1,4 @@
-# Sander LPR v0.8 — Valen IT handover
+# Sander LPR v0.9 — Valen IT handover
 ## Reference and scope
 Based on uploaded Factory EMS Developer Guide v0.3 (2026-10-07, Valen),
 Factory EMS Handover v2.0, and the actual EMS source layout/service scripts.
@@ -8,13 +8,15 @@ were copied. No gate output exists.
 ## Review map
 - frontend/src/messages.js, i18n.js, api.js: translations, time labels, same-origin API.
 - frontend/src/components/: common UI, event table, camera card.
-- frontend/src/pages/: history and accounts/audit pages. App.jsx remains the shell
-  and remaining overview/camera/vehicle/system views; future changes can split these.
+- frontend/src/pages/: one module per dashboard, cameras, vehicles, history, accounts and system view.
+  App.jsx is the navigation shell, shared state and edit dialogs.
 - backend/app/devices/camera_source.py: read-only USB/IP acquisition adapter.
 - backend/app/cameras.py: lifecycle, preview and tracking orchestration.
 - backend/app/recognition.py, tracking.py: OCR and confirmation.
 - backend/app/storage.py, accounts.py, reports.py: isolated SQLite, auth and exports.
-- backend/app/api/main.py: API and lifecycle. Keep the existing endpoint contract.
+- backend/app/api/main.py: application composition, middleware, lifecycle and static files.
+- backend/app/api/routes/: auth, accounts, cameras, vehicles, history, reports, recognition, system.
+- backend/app/api/security.py and runtime.py: permission dependencies, sessions and shared camera runtime.
 - scripts/check_deployment.py: preflight; start_api.py and serve_frontend.py:
   separate local processes; WinSW install/uninstall; offline preparation.
 ## Installation review (Valen only)
@@ -55,3 +57,6 @@ were copied. No gate output exists.
 Actual Windows service installation/ACL checks, HTTPS login, offline OCR model
 inference, real camera endurance/accuracy, backup restore drill, and IT privacy
 and security approval. No automatic gate operations or changes to EMS.
+
+## Versioned handover
+On a clean reviewed checkout, run python -m scripts.build_release --output release/ to create a review ZIP from tracked allowlisted source plus the compiled frontend. It excludes local secrets, databases, logs, photos and service binaries. For the offline Windows candidate, use --offline after prepare_offline.ps1; this requires the approved logo, resolved requirements and wheels. Each ZIP contains a manifest of file SHA-256 hashes, version and source commit, with an external ZIP SHA-256 file. Verify using python -m scripts.verify_release <zip>. The review ZIP is not an offline install package. Review logs/services: camera messages contain ID, state and error code, never intentionally include source URL or plate text. Underlying third-party native library output may still contain sensitive information; IT must restrict logs. Actual Windows recovery and offline OCR inference remain acceptance gates.

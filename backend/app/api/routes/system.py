@@ -1,0 +1,66 @@
+"""system API routes."""
+from __future__ import annotations
+from datetime import date, datetime, timedelta, timezone
+
+import sqlite3
+
+import numpy as np
+from fastapi import Depends
+from fastapi.responses import JSONResponse
+
+from ... import storage
+
+from ..runtime import cameras, recognizer
+from ..security import require_auth
+
+from fastapi import APIRouter
+
+router = APIRouter()
+
+@router.get("/api/overview")
+def overview(session=Depends(require_auth)):
+    storage.purge_old_events()
+    since = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat(timespec="seconds")
+    stats = storage.one(
+        "SELECT COUNT(*) AS total, "
+        "SUM(CASE WHEN decision='AUTHORIZED' THEN 1 ELSE 0 END) AS authorized, "
+        "SUM(CASE WHEN decision='DENIED' THEN 1 ELSE 0 END) AS denied "
+        "FROM events WHERE occurred_at>=? AND source_kind='CAMERA'", (since,),
+    )
+    return {
+        "mode": "OBSERVE_ONLY",
+        "registered_vehicles": storage.one(
+            "SELECT COUNT(*) AS n FROM vehicles WHERE active=1 AND (expires_on IS NULL OR expires_on>=?)",
+            (datetime.now(timezone(timedelta(hours=8))).date().isoformat(),),
+        )["n"],
+        "cameras": len(cameras.workers),
+        "healthy_cameras": sum(
+            cameras.info(camera_id)["status"] in ("LIVE", "VIDEO_ONLY")
+            for camera_id in cameras.workers
+        ),
+        "events_24h": stats["total"] or 0,
+        "authorized_24h": stats["authorized"] or 0,
+        "denied_24h": stats["denied"] or 0,
+        "ocr_installed": recognizer.available(),
+        "ocr_status": ("NOT_INSTALLED" if not recognizer.available() else recognizer.last_status),
+        "ocr_last_inference_at": recognizer.last_inference_at,
+    }
+
+@router.get("/api/access-points")
+def access_points(session=Depends(require_auth)):
+    # Explicitly declares that neither physical gate has an output connection.
+    return [
+        {"zone": "B1", "name": "Basement rolling shutter",
+         "equipment": "EXISTING_UNVERIFIED", "integration": "NOT_CONNECTED", "control_enabled": False},
+        {"zone": "FRONT", "name": "Front parking barrier",
+         "equipment": "PROPOSED_NOT_INSTALLED", "integration": "NOT_CONNECTED", "control_enabled": False},
+    ]
+
+@router.get("/api/health")
+def health():
+    try:
+        storage.one("SELECT 1 AS ready")
+    except sqlite3.Error:
+        return JSONResponse(status_code=503, content={"service":"sander-lpr","status":"degraded","mode":"OBSERVE_ONLY"})
+    return {"service": "sander-lpr", "status": "ok", "mode": "OBSERVE_ONLY"}
+

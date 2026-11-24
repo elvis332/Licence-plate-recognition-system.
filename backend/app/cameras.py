@@ -1,6 +1,7 @@
 """Background workers for user-configured USB and IP cameras."""
 from __future__ import annotations
 
+import logging
 import threading
 import time
 from dataclasses import dataclass, field
@@ -48,6 +49,16 @@ class CameraWorker:
     reconnect_count: int = 0
     last_error_code: str | None = None
     _thread: threading.Thread | None = None
+    _last_logged_state: tuple | None = None
+
+    def set_state(self, status: str, code: str | None = None):
+        self.status, self.last_error_code = status, code
+        state = (status, code)
+        if state != self._last_logged_state:
+            log = logging.getLogger('sander-lpr.camera')
+            level = logging.WARNING if code else logging.INFO
+            log.log(level, 'camera_id=%s state=%s code=%s', self.camera['id'], status, code or '-')
+            self._last_logged_state = state
 
     def start(self):
         self._thread = threading.Thread(target=self.run, daemon=True, name=f"lpr-camera-{self.camera['id']}")
@@ -75,14 +86,12 @@ class CameraWorker:
             try:
                 cap = open_camera(source)
             except Exception:
-                self.status = "OFFLINE"
-                self.last_error_code = "OPEN_FAILED"
+                self.set_state("OFFLINE", "OPEN_FAILED")
                 self.reconnect_count += 1
                 self.stop_event.wait(5)
                 continue
             if not cap.isOpened():
-                self.status = "OFFLINE"
-                self.last_error_code = "OPEN_FAILED"
+                self.set_state("OFFLINE", "OPEN_FAILED")
                 self.reconnect_count += 1
                 cap.release()
                 self.stop_event.wait(5)
@@ -93,8 +102,7 @@ class CameraWorker:
                 while not self.stop_event.is_set():
                     ok, frame = cap.read()
                     if not ok or frame is None:
-                        self.status = "RECONNECTING"
-                        self.last_error_code = "READ_FAILED"
+                        self.set_state("RECONNECTING", "READ_FAILED")
                         self.reconnect_count += 1
                         break
                     self.last_seen = datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -118,16 +126,13 @@ class CameraWorker:
                         matches = self.recognizer.recognize(region)
                     except RecognitionUnavailable:
                         tracker.reset()
-                        self.status = "VIDEO_ONLY"
-                        self.last_error_code = "OCR_UNAVAILABLE"
+                        self.set_state("VIDEO_ONLY", "OCR_UNAVAILABLE")
                         continue
                     except Exception:
                         tracker.reset()
-                        self.status = "OCR_ERROR"
-                        self.last_error_code = "OCR_INFERENCE_FAILED"
+                        self.set_state("OCR_ERROR", "OCR_INFERENCE_FAILED")
                         continue
-                    self.status = "LIVE"
-                    self.last_error_code = None
+                    self.set_state("LIVE")
                     if self.stop_event.is_set():
                         break
                     for match in tracker.observe(matches, time.monotonic()):
@@ -136,18 +141,16 @@ class CameraWorker:
                         try:
                             self.on_match(match.plate, self.camera["zone"], self.camera.get("direction", "UNSPECIFIED"), self.camera["id"], match.confidence)
                         except Exception:
-                            self.status = "EVENT_ERROR"
-                            self.last_error_code = "EVENT_WRITE_FAILED"
+                            self.set_state("EVENT_ERROR", "EVENT_WRITE_FAILED")
                             continue
                         tracker.mark_logged(match.plate, time.monotonic())
             except Exception:
-                self.status = "RECONNECTING"
-                self.last_error_code = "CAPTURE_FAILED"
+                self.set_state("RECONNECTING", "CAPTURE_FAILED")
                 self.reconnect_count += 1
             finally:
                 cap.release()
             self.stop_event.wait(3)
-        self.status = "STOPPED"
+        self.set_state("STOPPED")
 
 
 class CameraManager:

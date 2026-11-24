@@ -6,6 +6,7 @@ Production LAN/TLS and Windows-service configuration require IT approval.
 from __future__ import annotations
 
 import http.client
+import logging
 import os
 import urllib.parse
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -81,12 +82,14 @@ class Handler(SimpleHTTPRequestHandler):
             if self.command != "HEAD":
                 self.wfile.write(payload)
         except (OSError, http.client.HTTPException):
+            logging.getLogger("sander-lpr.frontend").warning("BACKEND_PROXY_UNAVAILABLE")
             self.send_error(502, "Backend API unavailable")
         finally:
             conn.close()
 
 
 def main():
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     if not (DIST / "index.html").is_file():
         raise SystemExit("Frontend missing: cd frontend && npm install && npm run build")
     if os.getenv("LPR_LOCAL_NO_AUTH", "true").strip().lower() in ("true", "1", "yes"):

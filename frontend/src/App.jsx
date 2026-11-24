@@ -3,10 +3,12 @@ import { Activity, ArrowRight, Building2, Camera, Check, CheckCircle2, ChevronDo
 import {t,dateDisplay,zoneLabel,dirLabel,statusColors} from './i18n.js'
 import {request} from './api.js'
 import {Brand,Tag,Empty,Stat,Dialog} from './components/Common.jsx'
-import EventTable from './components/EventTable.jsx'
-import CameraCard from './components/CameraCard.jsx'
 import HistoryPanel from './pages/HistoryPage.jsx'
 import AccountsPanel from './pages/AccountsPage.jsx'
+import OverviewPage from './pages/OverviewPage.jsx'
+import CamerasPage from './pages/CamerasPage.jsx'
+import VehiclesPage from './pages/VehiclesPage.jsx'
+import SystemPage from './pages/SystemPage.jsx'
 const navItems = [
   ['overview',LayoutDashboard,'overview'],
   ['cameras',Camera,'cameras'],
@@ -117,7 +119,7 @@ export default function App(){
       <nav aria-label={t('nav',lang)}>{navItems.filter(([key])=>key!=='accounts'||canManage).map(([key,Icon,label])=><button key={key} className={'nav-link '+(page===key?'active':'')} onClick={()=>navigate(key)}><Icon size={19} strokeWidth={page===key?2.3:1.8}/><span>{t(label,lang)}</span>{page===key&&<span className="nav-selected"/>}</button>)}</nav>
       <div className="sidebar-spacer"/>
       <div className="sidebar-safety"><div className="safety-head"><ShieldCheck size={17}/>{t('mode',lang)}</div><p>{t('gatesOff',lang)}</p><span className="safety-code"><span className="led orange"/> {t('noHardware',lang)}</span></div>
-      <div className="sidebar-bottom"><span>FACILITY SYSTEMS <b> / 03</b></span><span>v0.8</span></div>
+      <div className="sidebar-bottom"><span>FACILITY SYSTEMS <b> / 03</b></span><span>v0.9</span></div>
     </aside>
     <div className="main-shell">
       <header className="topbar"><div className="breadcrumbs"><button className="icon-button mobile-menu" onClick={()=>setMobileNav(v=>!v)}><Menu size={20}/></button><span className="breadcrumb-parent">{t('site',lang)}</span><ChevronRight size={15}/><strong>{t(page,lang)}</strong></div>
@@ -126,51 +128,14 @@ export default function App(){
       <main className="content">
         {error&&<div className="error-banner"><CircleAlert size={17}/><span>{error}</span><button className="icon-button" onClick={()=>setError('')}><X size={16}/></button></div>}
         <div className="page-title"><div><div className="overline"><span className="overline-bar"/>{t('facility',lang)}<span className="overline-separator">/</span>{t(page,lang).toUpperCase()}</div><h1>{page==='overview'?t('command',lang):t(page,lang)}</h1><p>{t(page==='overview'?'subtitle':page==='cameras'?'cameraDesc':page==='vehicles'?'vehicleDesc':page==='activity'?'activityDesc':page==='accounts'?'accountHelp':'systemDesc',lang)}</p></div><div className="page-actions">{page==='vehicles'&&canOperate?<button className="button primary" onClick={()=>{setForm(initialVehicle);setModal({type:'vehicle'})}}><Plus size={17}/>{t('addVehicle',lang)}</button>:page==='cameras'&&canManage?<button className="button primary" onClick={()=>{setCamForm(initialCamera);setModal({type:'camera'})}}><Plus size={17}/>{t('addCamera',lang)}</button>:<span className="mode-pill"><span className="led orange"/> {t('mode',lang)}</span>}</div></div>
-        {page==='overview'&&<>
-          <div className="hero-banner">
-            <div className="hero-content"><div className="hero-kicker"><ShieldCheck size={15}/>{t('mode',lang)}</div><h2>{t('app',lang)}</h2><p>{t('gatesOff',lang)}</p><div className="hero-pills"><span><MonitorDot size={14}/>{t('local',lang)}</span><span><LockKeyhole size={14}/>{t('noHardware',lang)}</span></div></div>
-            <div className="hero-graphic" aria-hidden="true"><div className="graphic-scan"><ScanLine size={120} strokeWidth={.8}/><div className="graphic-plate">ABC - 1234</div></div></div>
-          </div>
-          <div className="metric-grid">
-            <Stat icon={CarFront} label={t('registry',lang)} value={overview.registered_vehicles??0} detail={t('active',lang)} tone="blue"/>
-            <Stat icon={Camera} label={t('feeds',lang)} value={overview.healthy_cameras??liveCameras} detail={String(cameras.length)+' '+t('camerasConfigured',lang).toLowerCase()} tone="purple"/>
-            <Stat icon={ScanLine} label={t('scans',lang)} value={overview.events_24h??0} detail={t('latest',lang)} tone="cyan"/>
-            <Stat icon={ShieldX} label={t('denied',lang)} value={overview.denied_24h??0} detail={t('unauthorizedHint',lang)} tone="orange"/>
-          </div>
-          <div className="section-heading"><div><h2>{t('entrances',lang)}</h2><p>{t('entranceDesc',lang)}</p></div><button className="text-button" onClick={()=>navigate('cameras')}>{t('cameras',lang)} <ArrowRight size={16}/></button></div>
-          <div className="gate-grid">{['B1','FRONT'].map((z,i)=><article className="gate-card" key={z}>
-            <div className={'gate-visual '+(i?'front-visual':'basement-visual')}><div className="gate-icon"><Building2 size={32}/></div><span className="gate-number">0{i+1}</span><span className="gate-path"/><div className="gate-car"><CarFront size={42}/></div></div>
-            <div className="gate-detail"><div><p className="gate-small">{t(i?'front':'b1',lang).toUpperCase()}</p><h3>{t(i?'barrier':'shutter',lang)}</h3></div><Tag tone="warn" icon={LockKeyhole}>{t('disconnected',lang)}</Tag></div>
-            <div className="gate-meta"><span><Camera size={14}/>{cameras.filter(c=>c.zone===z).length} {t('cameras',lang)}</span><span><ShieldCheck size={14}/>{t('observe',lang)}</span></div>
-          </article>)}</div>
-          <section className="panel recent-panel"><div className="panel-header"><div><h2>{t('recent',lang)}</h2><p>{t('recentHint',lang)}</p></div><button className="text-button" onClick={()=>navigate('activity')}>{t('viewAll',lang)} <ArrowRight size={15}/></button></div><EventTable events={events.slice(0,6)} lang={lang}/></section>
-        </>}
-        {page==='cameras'&&<>
-          <div className="section-heading tight"><div><h2>{t('camerasConfigured',lang)}</h2><p>{cameras.length} {t('cameras',lang).toLowerCase()} · {liveCameras} {t('operational',lang).toLowerCase()}</p></div><Tag tone="warn" icon={Info}>{t('observe',lang)}</Tag></div>
-          {cameras.length?<div className="camera-grid">{cameras.map(camera=><CameraCard key={camera.id} camera={camera} tick={tick} lang={lang} onDelete={delCamera} onEdit={editCamera} canManage={canManage}/>)}</div>:<section className="panel"><Empty icon={Camera} title={t('noCameras',lang)} description={t('noCamerasDesc',lang)} action={canManage?<button className="button primary" onClick={()=>{setCamForm(initialCamera);setModal({type:'camera'})}}><Plus size={17}/>{t('addCamera',lang)}</button>:null}/></section>}
-          {canOperate&&<section className="panel upload-panel"><div className="panel-header"><div><h2>{t('testImage',lang)}</h2><p>{t('testImageDesc',lang)}</p></div><Tag tone={overview.ocr_status==='OK'?'good':'warn'} icon={Activity}>{t(overview.ocr_status==='OK'?'ocrReady':overview.ocr_status==='ERROR'?'ocrFailed':overview.ocr_installed?'ocrNotTested':'notInstalled',lang)} OCR</Tag></div>
-            <form onSubmit={tryImage} className="upload-form"><label className="upload-drop"><UploadCloud size={27}/><strong>{file?file.name:t('chooseImage',lang)}</strong><small>JPEG / PNG / WebP · 6 MB max</small><input type="file" accept="image/jpeg,image/png,image/webp" onChange={e=>setFile(e.target.files[0]||null)}/></label><label className="field"><span>{t('chooseSite',lang)}</span><select value={imageZone} onChange={e=>setImageZone(e.target.value)}><option value="B1">{t('b1',lang)}</option><option value="FRONT">{t('front',lang)}</option></select></label><button disabled={!file||busy} type="submit" className="button primary"><ScanLine size={17}/>{t('runOCR',lang)}</button></form>
-            {ocrResult&&<div className="ocr-result"><strong>{t('matches',lang)}</strong>{ocrResult.matches.length?<div className="match-list">{ocrResult.matches.map(m=><div key={m.id}><span className="plate-chip">{m.plate}</span><Tag tone={m.decision==='AUTHORIZED'?'good':'bad'}>{t(m.decision==='AUTHORIZED'?'authorized':'unauthorized',lang)}</Tag><span>{Math.round(m.confidence*100)}%</span></div>)}</div>:<p>{t('noMatch',lang)}</p>}</div>}
-          </section>}
-        </>}
-        {page==='vehicles'&&<>
-          <section className="panel table-panel"><div className="panel-header vehicle-toolbar"><div><h2>{t('vehicles',lang)}</h2><p>{data.vehicles.length} {t('vehicles',lang).toLowerCase()} · {authorized.length} {t('active',lang).toLowerCase()}</p></div><label className="search-field"><Search size={17}/><input aria-label={t('search',lang)} placeholder={t('search',lang)} value={search} onChange={e=>setSearch(e.target.value)}/></label></div>
-            {filteredVehicles.length?<div className="table-scroll"><table className="data-table vehicles-table"><thead><tr><th>{t('plate',lang)}</th><th>{t('name',lang)}</th><th>{t('zones',lang)}</th><th>{t('expiration',lang)}</th><th>{t('status',lang)}</th><th/></tr></thead><tbody>{filteredVehicles.map(v=><tr key={v.id}><td><span className="plate-chip">{v.plate}</span></td><td>{v.owner||'—'}</td><td>{zoneLabel(v.zones,lang)}</td><td className="nowrap">{v.expires_on||'—'}</td><td><Tag tone={v.active?'good':'muted'}>{t(v.active?'active':'inactive',lang)}</Tag></td><td>{canOperate&&<div className="table-actions"><button className="icon-button" title={t('edit',lang)} onClick={()=>{setForm({...v,expires_on:v.expires_on||''});setModal({type:'vehicle',id:v.id})}}><Pencil size={16}/></button><button className="icon-button danger-hover" title={t('remove',lang)} onClick={()=>delVehicle(v)}><Trash2 size={16}/></button></div>}</td></tr>)}</tbody></table></div>:<Empty icon={CarFront} title={t('noVehicles',lang)} description={t('noVehiclesDesc',lang)} action={canOperate?<button className="button primary" onClick={()=>{setForm(initialVehicle);setModal({type:'vehicle'})}}><Plus size={17}/>{t('addVehicle',lang)}</button>:null}/>}</section>
-        </>}
+        {page==='overview'&&<OverviewPage lang={lang} overview={overview} cameras={cameras} liveCameras={liveCameras} events={events} navigate={navigate}/>}
+        {page==='cameras'&&<CamerasPage lang={lang} cameras={cameras} liveCameras={liveCameras} tick={tick} delCamera={delCamera} editCamera={editCamera} canManage={canManage} canOperate={canOperate} addCamera={()=>{setCamForm(initialCamera);setModal({type:'camera'})}} overview={overview} tryImage={tryImage} file={file} setFile={setFile} imageZone={imageZone} setImageZone={setImageZone} busy={busy} ocrResult={ocrResult}/>}
+        {page==='vehicles'&&<VehiclesPage lang={lang} vehicles={data.vehicles} authorized={authorized} filteredVehicles={filteredVehicles} search={search} setSearch={setSearch} canOperate={canOperate} editVehicle={v=>{setForm({...v,expires_on:v.expires_on||''});setModal({type:'vehicle',id:v.id})}} delVehicle={delVehicle} addVehicle={()=>{setForm(initialVehicle);setModal({type:'vehicle'})}}/>}
         {page==='activity'&&<HistoryPanel lang={lang} canExport={canOperate}/>}
         {page==='accounts'&&canManage&&<AccountsPanel lang={lang} session={session}/>} 
-        {page==='system'&&<>
-          <div className="system-grid"><section className="panel system-card"><span className="system-icon tone-blue"><Server size={22}/></span><h3>{t('systemReady',lang)}</h3><Tag tone="good" icon={CheckCircle2}>{t('operational',lang)}</Tag><p>{t('local',lang)} · FastAPI</p></section>
-            <section className="panel system-card"><span className="system-icon tone-purple"><ScanLine size={22}/></span><h3>{t('ocrStatus',lang)}</h3><Tag tone={overview.ocr_status==='OK'?'good':'warn'} icon={overview.ocr_status==='OK'?CheckCircle2:CircleAlert}>{t(overview.ocr_status==='OK'?'ocrReady':overview.ocr_status==='ERROR'?'ocrFailed':overview.ocr_installed?'ocrNotTested':'notInstalled',lang)}</Tag><p>RapidOCR / ONNX Runtime</p></section>
-            <section className="panel system-card"><span className="system-icon tone-orange"><LockKeyhole size={22}/></span><h3>{t('integration',lang)}</h3><Tag tone="warn">{t('disconnected',lang)}</Tag><p>{t('noHardware',lang)}</p></section></div>
-          <section className="panel"><div className="panel-header"><div><h2>{t('camerasConfigured',lang)}</h2><p>{t('systemDesc',lang)}</p></div><button onClick={load} className="button secondary small"><RefreshCw size={15}/>{t('refresh',lang)}</button></div>
-            <div className="table-scroll"><table className="data-table"><thead><tr><th>{t('cameraName',lang)}</th><th>{t('status',lang)}</th><th>{t('resolution',lang)}</th><th>{t('frameAge',lang)}</th><th>{t('reconnects',lang)}</th><th>{t('lastFrame',lang)}</th></tr></thead><tbody>{cameras.length?cameras.map(c=><tr key={c.id}><td>{c.name}</td><td><Tag tone={statusColors[c.status]||'muted'}>{c.status||'—'}</Tag></td><td>{c.frame_width?c.frame_width+'×'+c.frame_height:'—'}</td><td>{c.frame_age_seconds!=null?c.frame_age_seconds+'s':'—'}</td><td>{c.reconnect_count||0}</td><td>{dateDisplay(c.last_seen,lang)}</td></tr>):<tr><td colSpan="6"><Empty icon={Camera} title={t('noCameras',lang)} description={t('noCamerasDesc',lang)}/></td></tr>}</tbody></table></div>
-          </section>
-          <section className="panel"><div className="panel-header"><div><h2>{t('integration',lang)}</h2><p>{t('safeDesc',lang)}</p></div></div><div className="access-rows">{(accessPoints||[]).map(p=><div key={p.zone}><span className="access-zone">{p.zone}</span><div><strong>{p.name}</strong><small>{p.equipment?.replaceAll('_',' ')}</small></div><Tag tone="warn" icon={LockKeyhole}>{t('disconnected',lang)}</Tag></div>)}</div></section>
-          <div className="system-warning"><Info size={19}/><div><strong>{t('safeDesign',lang)}</strong><p>{t('safeDesc',lang)}</p></div></div>
-        </>}
+        {page==='system'&&<SystemPage lang={lang} overview={overview} cameras={cameras} accessPoints={accessPoints} load={load}/>}
       </main>
-      <footer><span>© SANDER ELECTRONIC · FACILITY ENGINEERING</span><span>{t('noPrivate',lang)} · v0.8</span></footer>
+      <footer><span>© SANDER ELECTRONIC · FACILITY ENGINEERING</span><span>{t('noPrivate',lang)} · v0.9</span></footer>
     </div>
     {modal?.type==='vehicle'&&<Dialog onClose={()=>setModal(null)} title={t(modal.id?'edit':'addVehicle',lang)} desc={t('vehicleDesc',lang)}>
       <form className="modal-form" onSubmit={submitVehicle}>

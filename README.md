@@ -96,3 +96,6 @@ The Access Events page provides server-side filters, pagination, Taiwan-local da
 
 ## v0.8 — IT handover candidate
 Review docs/VALEN_HANDOVER.md first. The UI now separates translation strings, API client, shared components and administration/history pages. Camera acquisition is isolated in backend/app/devices/camera_source.py. The existing localhost workflow remains available. Server deployment uses independent WinSW services, explicit preflight, and a Windows offline-build/install workflow. No actual Windows installation or offline OCR commissioning is implied. Review on a feature branch before any company deployment.
+
+## v0.9 — modular maintenance and reproducible handover candidate
+All main views now live in frontend/src/pages/. FastAPI routes are separated in backend/app/api/routes/; the entry point and API contract remain unchanged. Service diagnostics identify camera IDs and state/error codes. The versioned release builder packages reviewed tracked source and compiled UI with SHA-256 manifest, excluding runtime data. See docs/VALEN_HANDOVER.md and docs/RELEASE.md. Windows offline wheel preparation and physical tests remain separate acceptance steps.
