@@ -9,6 +9,7 @@ import OverviewPage from './pages/OverviewPage.jsx'
 import CamerasPage from './pages/CamerasPage.jsx'
 import VehiclesPage from './pages/VehiclesPage.jsx'
 import SystemPage from './pages/SystemPage.jsx'
+import GatePolicyPage from './pages/GatePolicyPage.jsx'
 const navItems = [
   ['overview',LayoutDashboard,'overview'],
   ['cameras',Camera,'cameras'],
@@ -16,6 +17,7 @@ const navItems = [
   ['activity',History,'activity'],
   ['system',Settings2,'system'],
   ['accounts',KeyRound,'accounts'],
+  ['gatePolicy',ShieldCheck,'gatePolicy'],
 ]
 const initialVehicle={plate:'',owner:'',zones:'BOTH',active:true,expires_on:''}
 const initialCamera={name:'',zone:'B1',direction:'UNSPECIFIED',source:'',enabled:true,roi_left:0,roi_top:0,roi_width:100,roi_height:100}
@@ -126,7 +128,7 @@ export default function App(){
       <div className="sidebar-brand"><Brand lang={lang}/></div>
       <div className="sidebar-site"><span className="site-icon"><Building2 size={19}/></span><div><strong>{t('site',lang)}</strong><small>{t('siteDesc',lang)}</small></div><ChevronDown size={15}/></div>
       <p className="nav-label">{t('workspace',lang)}</p>
-      <nav aria-label={t('nav',lang)}>{navItems.filter(([key])=>key!=='accounts'||canManage).map(([key,Icon,label])=><button key={key} className={'nav-link '+(page===key?'active':'')} onClick={()=>navigate(key)}><Icon size={19} strokeWidth={page===key?2.3:1.8}/><span>{t(label,lang)}</span>{page===key&&<span className="nav-selected"/>}</button>)}</nav>
+      <nav aria-label={t('nav',lang)}>{navItems.filter(([key])=>!['accounts','gatePolicy'].includes(key)||canManage).map(([key,Icon,label])=><button key={key} className={'nav-link '+(page===key?'active':'')} onClick={()=>navigate(key)}><Icon size={19} strokeWidth={page===key?2.3:1.8}/><span>{t(label,lang)}</span>{page===key&&<span className="nav-selected"/>}</button>)}</nav>
       <div className="sidebar-spacer"/>
       <div className="sidebar-safety"><div className="safety-head"><ShieldCheck size={17}/>{t('mode',lang)}</div><p>{t('gatesOff',lang)}</p><span className="safety-code"><span className="led orange"/> {t('noHardware',lang)}</span></div>
       <div className="sidebar-bottom"><span>FACILITY SYSTEMS <b> / 03</b></span><span>v0.11</span></div>
@@ -137,12 +139,13 @@ export default function App(){
       </header>
       <main className="content">
         {error&&<div className="error-banner"><CircleAlert size={17}/><span>{error}</span><button className="icon-button" onClick={()=>setError('')}><X size={16}/></button></div>}
-        <div className="page-title"><div><div className="overline"><span className="overline-bar"/>{t('facility',lang)}<span className="overline-separator">/</span>{t(page,lang).toUpperCase()}</div><h1>{page==='overview'?t('command',lang):t(page,lang)}</h1><p>{t(page==='overview'?'subtitle':page==='cameras'?'cameraDesc':page==='vehicles'?'vehicleDesc':page==='activity'?'activityDesc':page==='accounts'?'accountHelp':'systemDesc',lang)}</p></div><div className="page-actions">{page==='vehicles'&&canOperate?<button className="button primary" onClick={()=>{setForm(initialVehicle);setModal({type:'vehicle'})}}><Plus size={17}/>{t('addVehicle',lang)}</button>:page==='cameras'&&canManage?<button className="button primary" onClick={()=>{setCamForm(initialCamera);setModal({type:'camera'})}}><Plus size={17}/>{t('addCamera',lang)}</button>:<span className="mode-pill"><span className="led orange"/> {t('mode',lang)}</span>}</div></div>
+        <div className="page-title"><div><div className="overline"><span className="overline-bar"/>{t('facility',lang)}<span className="overline-separator">/</span>{t(page,lang).toUpperCase()}</div><h1>{page==='overview'?t('command',lang):t(page,lang)}</h1><p>{t(page==='overview'?'subtitle':page==='cameras'?'cameraDesc':page==='vehicles'?'vehicleDesc':page==='activity'?'activityDesc':page==='accounts'?'accountHelp':page==='gatePolicy'?'gatePolicyHint':'systemDesc',lang)}</p></div><div className="page-actions">{page==='vehicles'&&canOperate?<button className="button primary" onClick={()=>{setForm(initialVehicle);setModal({type:'vehicle'})}}><Plus size={17}/>{t('addVehicle',lang)}</button>:page==='cameras'&&canManage?<button className="button primary" onClick={()=>{setCamForm(initialCamera);setModal({type:'camera'})}}><Plus size={17}/>{t('addCamera',lang)}</button>:<span className="mode-pill"><span className="led orange"/> {t('mode',lang)}</span>}</div></div>
         {page==='overview'&&<OverviewPage lang={lang} overview={overview} cameras={cameras} liveCameras={liveCameras} events={events} navigate={navigate}/>}
         {page==='cameras'&&<CamerasPage lang={lang} cameras={cameras} liveCameras={liveCameras} tick={tick} delCamera={delCamera} editCamera={editCamera} canManage={canManage} canOperate={canOperate} addCamera={()=>{setCamForm(initialCamera);setModal({type:'camera'})}} overview={overview} tryImage={tryImage} file={file} setFile={setFile} imageZone={imageZone} setImageZone={setImageZone} busy={busy} ocrResult={ocrResult}/>}
         {page==='vehicles'&&<VehiclesPage lang={lang} vehicles={data.vehicles} authorized={authorized} filteredVehicles={filteredVehicles} search={search} setSearch={setSearch} canOperate={canOperate} editVehicle={v=>{setForm({...v,expires_on:v.expires_on||''});setModal({type:'vehicle',id:v.id})}} delVehicle={delVehicle} addVehicle={()=>{setForm(initialVehicle);setModal({type:'vehicle'})}}/>}
         {page==='activity'&&<HistoryPanel lang={lang} canExport={canOperate}/>}
-        {page==='accounts'&&canManage&&<AccountsPanel lang={lang} session={session}/>} 
+        {page==='accounts'&&canManage&&<AccountsPanel lang={lang} session={session}/>}
+        {page==='gatePolicy'&&canManage&&<GatePolicyPage lang={lang} session={session} vehicles={data.vehicles}/>} 
         {page==='system'&&<SystemPage lang={lang} overview={overview} cameras={cameras} accessPoints={accessPoints} load={load} lastUpdate={lastUpdate} connectionFailed={connectionFailed}/>}
       </main>
       <footer><span>© SANDER ELECTRONIC · FACILITY ENGINEERING</span><span>{t('noPrivate',lang)} · v0.11</span></footer>

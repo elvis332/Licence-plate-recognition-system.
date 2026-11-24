@@ -105,3 +105,6 @@ System Health separates fresh video from successful OCR inference and displays c
 
 ## v0.11 — security and review candidate
 Local passwordless HTTP rejects unexpected Host authorities, the bundled web service binds only to loopback, and forwarded headers are stripped at the proxy. Static responses receive security headers. Browser tests use translated navigation labels and verify sign-out. See docs/RELEASE_ACCEPTANCE.md for remaining handover and commissioning requirements.
+
+## Experimental gate-policy design branch
+Gate policy is an administrator-only simulation, with per-entrance layout/schedule and date exceptions, per-vehicle main gate privileges, and hypothetical sequence evaluation. No controller transport, live-event trigger, actuation or closure command is present. See docs/FUTURE_GATE_OPERATING_POLICY.md. Do not merge into v0.11 without review.

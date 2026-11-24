@@ -26,3 +26,6 @@ For each lane, determine gate/barrier positions, entry and exit sensing, vehicle
 
 ## Release boundary
 Current v0.11 handover branch remains observation-only. This design document is on a separate future-design branch and does not alter the current release or readiness checks. Hardware integration requires Valen, Facilities and qualified installer approval, site risk assessment, manufacturer-supported interfaces and commissioning. No gate command is introduced.
+
+## Simulation implementation
+On this separate design branch, Gate policy · simulation stores per-zone hypothetical layout, same-day normal hours, weekdays and date overrides; default layout is UNCONFIGURED. Named administrators configure time-limited vehicle grants tied to the registered plate and entrance. Ordinary vehicle eligibility is independently checked at scenario time. Restricted hours or a closed main gate require main privilege (for two-gate layouts); extra credentials default to required. Position/safety flags are hypothetical only. The output is a conceptual order, never commands. Closure privilege yields independent review only. No live-camera callback, scheduled controller movement, controller address or physical gate API. No automatic merge with v0.11.
