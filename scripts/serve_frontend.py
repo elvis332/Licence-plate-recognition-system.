@@ -13,6 +13,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from dotenv import load_dotenv
+from backend.app.http_boundary import passwordless, trusted_local_host, SECURITY_HEADERS
 
 ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(ROOT / ".env")
@@ -35,6 +36,27 @@ class Handler(SimpleHTTPRequestHandler):
     def log_message(self, format, *args):
         # Do not include access URLs or plate search queries in service logs.
         return
+
+    def parse_request(self):
+        if not super().parse_request():
+            return False
+        if passwordless() and not trusted_local_host(self.headers.get("Host"), (WEB_PORT,)):
+            self.send_error(403, "Untrusted localhost Host")
+            return False
+        if self.headers.get("Transfer-Encoding") or len(self.headers.get_all("Content-Length", [])) > 1:
+            self.send_error(400, "Unsupported request framing")
+            return False
+        return True
+
+    def end_headers(self):
+        if not self.path.startswith("/api/"):
+            for key,value in SECURITY_HEADERS.items():
+                self.send_header(key,value)
+        super().end_headers()
+
+    def list_directory(self, path):
+        self.send_error(404)
+        return None
 
     def do_GET(self):
         if self.path.startswith("/api/"):
@@ -66,7 +88,10 @@ class Handler(SimpleHTTPRequestHandler):
         if length < 0 or length > MAX_API_REQUEST:
             return self.send_error(413)
         body = self.rfile.read(length) if length else None
-        headers = {k: v for k, v in self.headers.items() if k.lower() not in HOP_HEADERS}
+        blocked = HOP_HEADERS | {"forwarded", "x-real-ip"}
+        blocked |= {v.strip().lower() for v in self.headers.get("Connection","").split(",")}
+        headers = {k:v for k,v in self.headers.items()
+                   if k.lower() not in blocked and not k.lower().startswith("x-forwarded-")}
         headers["Host"] = f"{BACKEND_HOST}:{BACKEND_PORT}"
         conn = http.client.HTTPConnection(BACKEND_HOST, BACKEND_PORT, timeout=25)
         try:
@@ -92,12 +117,8 @@ def main():
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     if not (DIST / "index.html").is_file():
         raise SystemExit("Frontend missing: cd frontend && npm install && npm run build")
-    if os.getenv("LPR_LOCAL_NO_AUTH", "true").strip().lower() in ("true", "1", "yes"):
-        if WEB_HOST not in ("127.0.0.1", "::1", "localhost"):
-            raise SystemExit(
-                "Refusing public bind while LPR_LOCAL_NO_AUTH=true. "
-                "Enable authentication and ask IT to deploy via HTTPS."
-            )
+    if WEB_HOST != "127.0.0.1":
+        raise SystemExit("Frontend must bind to 127.0.0.1; IT supplies the HTTPS reverse proxy")
     with ThreadingHTTPServer((WEB_HOST, WEB_PORT), Handler) as server:
         print(f"Sander LPR UI: http://{WEB_HOST}:{WEB_PORT}")
         server.serve_forever()

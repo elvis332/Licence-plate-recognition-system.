@@ -102,3 +102,6 @@ All main views now live in frontend/src/pages/. FastAPI routes are separated in 
 
 ## v0.10 — operational readiness candidate
 System Health separates fresh video from successful OCR inference and displays current faults for enabled cameras. Missing workers, stale frames, stale inference and event write failures are visible; disabled cameras do not generate false alarms. This is a current status view, not persistent incident history or external notifications. See docs/OPERATIONS.md for simulated tests and backup recovery drill.
+
+## v0.11 — security and review candidate
+Local passwordless HTTP rejects unexpected Host authorities, the bundled web service binds only to loopback, and forwarded headers are stripped at the proxy. Static responses receive security headers. Browser tests use translated navigation labels and verify sign-out. See docs/RELEASE_ACCEPTANCE.md for remaining handover and commissioning requirements.

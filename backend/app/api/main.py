@@ -18,6 +18,7 @@ load_dotenv(ROOT / ".env")
 
 # Load configuration before importing persistence and the shared runtime.
 from .. import accounts, storage  # noqa: E402
+from ..http_boundary import trusted_local_host, local_ports, SECURITY_HEADERS  # noqa: E402
 from .runtime import cameras  # noqa: E402
 from .security import local_passwordless_mode, sessions, login_attempts  # noqa: E402
 from .routes import (  # noqa: E402
@@ -48,7 +49,7 @@ async def lifespan(app: FastAPI):
         logger.info('SERVICE_STOPPED')
 
 
-app = FastAPI(title="Sander Facility Engineering | License Plate Recognition", version="0.10.0",
+app = FastAPI(title="Sander Facility Engineering | License Plate Recognition", version="0.11.0",
               lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 app.mount("/assets", StaticFiles(directory=WEB / "assets", check_dir=False), name="assets")
 
@@ -63,6 +64,8 @@ async def safe_validation_errors(request: Request, exc: RequestValidationError):
 
 @app.middleware("http")
 async def add_security_headers(request: Request, call_next):
+    if local_passwordless_mode() and not trusted_local_host(request.headers.get("host"), local_ports()):
+        return JSONResponse(status_code=403, content={"detail":"Untrusted localhost Host"})
     response = await call_next(request)
     actor = getattr(request.state, "actor", None)
     path = request.url.path
@@ -75,13 +78,8 @@ async def add_security_headers(request: Request, call_next):
             # Do not misreport a completed change as failed, or log request data.
             logger.error("AUDIT_WRITE_FAILED")
             response.headers["X-LPR-Audit"] = "write-failed"
-    response.headers["X-Content-Type-Options"] = "nosniff"
-    response.headers["X-Frame-Options"] = "DENY"
-    response.headers["Referrer-Policy"] = "no-referrer"
-    response.headers["Content-Security-Policy"] = (
-        "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; "
-        "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
-    )
+    for key,value in SECURITY_HEADERS.items():
+        response.headers[key] = value
     if request.url.path.startswith("/api/"):
         response.headers["Cache-Control"] = "no-store"
     return response

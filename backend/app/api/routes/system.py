@@ -58,7 +58,7 @@ def access_points(session=Depends(require_auth)):
 @router.get("/api/health")
 def health():
     try:
-        storage.one("SELECT 1 AS ready")
+        storage.one("SELECT id FROM users LIMIT 1")
     except sqlite3.Error:
         return JSONResponse(status_code=503, content={"service":"sander-lpr","status":"degraded","mode":"OBSERVE_ONLY"})
     return {"service": "sander-lpr", "status": "ok", "mode": "OBSERVE_ONLY"}

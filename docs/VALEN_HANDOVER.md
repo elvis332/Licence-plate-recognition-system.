@@ -1,4 +1,4 @@
-# Sander LPR v0.9 — Valen IT handover
+# Sander LPR v0.11 — Valen IT handover
 ## Reference and scope
 Based on uploaded Factory EMS Developer Guide v0.3 (2026-10-07, Valen),
 Factory EMS Handover v2.0, and the actual EMS source layout/service scripts.
@@ -63,3 +63,5 @@ On a clean reviewed checkout, run python -m scripts.build_release --output relea
 
 ## v0.10 operational checks
 See docs/OPERATIONS.md for live diagnostics, simulation tests and isolated backup recovery checks. Browser smoke testing is an explicit CI stage. Windows services and real CCTV remain uncommissioned. The original feature branch name is retained for review continuity.
+
+Read docs/RELEASE_ACCEPTANCE.md before handover. The bundled proxy must bind to 127.0.0.1 in all modes; IT manages TLS and host validation externally. Never expose the passwordless pilot through an external reverse proxy.

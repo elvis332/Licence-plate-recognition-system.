@@ -89,7 +89,9 @@ for name,role in [('testadmin','ADMIN'),('testoperator','OPERATOR'),('testviewer
                     else:
                         expect(accounts).to_have_count(0)
                     page.get_by_role("button",name="繁體中文").click()
-                    expect(nav.get_by_role("button",name="總覽",exact=True)).to_be_visible()
+                    expect(page.get_by_role("navigation",name="導覽").get_by_role("button",name="總覽",exact=True)).to_be_visible()
+                    page.get_by_role("button",name="登出",exact=True).click()
+                    expect(page.get_by_role("button",name="登入",exact=True)).to_be_visible()
                     assert not errors,errors
                     context.close()
                 browser.close()
