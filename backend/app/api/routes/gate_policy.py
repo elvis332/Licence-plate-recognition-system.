@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from ... import storage, accounts
 from ...gate_policy import Policy, Scenario, Zone, TAIPEI, evaluate
-from ..security import require_admin, require_auth
+from ..security import require_admin
 
 router=APIRouter(prefix="/api/gate-policy")
 
@@ -24,7 +24,7 @@ def settings(zone):
     return Policy.model_validate_json(row["settings"]) if row else Policy()
 
 @router.get("")
-def get_policy(session=Depends(require_auth)):
+def get_policy(session=Depends(require_admin))
     return {"simulation_only":True,"control_enabled":False,
             "policies":{z:settings(z).model_dump() for z in ("B1","FRONT")},
             "grants":storage.rows("SELECT g.vehicle_id,g.zone,g.main_access,g.closure_review,g.expires_on FROM gate_privileges g JOIN vehicles v ON v.id=g.vehicle_id AND v.plate=g.plate_at_grant")}

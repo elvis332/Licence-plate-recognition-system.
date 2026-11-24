@@ -54,11 +54,21 @@ def update_vehicle(vehicle_id: int, data: VehicleInput, session=Depends(require_
     if not storage.one("SELECT id FROM vehicles WHERE id=?", (vehicle_id,)):
         raise HTTPException(404, "Vehicle not found")
     try:
-        storage.execute(
-            "UPDATE vehicles SET plate=?,owner=?,zones=?,active=?,expires_on=? WHERE id=?",
-            (data.plate, data.owner.strip(), data.zones, int(data.active),
-             data.expires_on.isoformat() if data.expires_on else None, vehicle_id),
-        )
+        with storage.db() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            old = conn.execute("SELECT plate,zones,active FROM vehicles WHERE id=?", (vehicle_id,)).fetchone()
+            if not old:
+                raise HTTPException(404, "Vehicle not found")
+            conn.execute(
+                "UPDATE vehicles SET plate=?,owner=?,zones=?,active=?,expires_on=? WHERE id=?",
+                (data.plate, data.owner.strip(), data.zones, int(data.active),
+                 data.expires_on.isoformat() if data.expires_on else None, vehicle_id),
+            )
+            # A reassigned plate or deactivated vehicle must not inherit old main-gate grants.
+            if old["plate"] != data.plate or not data.active:
+                conn.execute("DELETE FROM gate_privileges WHERE vehicle_id=?", (vehicle_id,))
+            elif data.zones != "BOTH":
+                conn.execute("DELETE FROM gate_privileges WHERE vehicle_id=? AND zone<>?", (vehicle_id,data.zones))
     except sqlite3.IntegrityError:
         raise HTTPException(409, "Plate is already registered") from None
     return storage.normalize_record(storage.one("SELECT * FROM vehicles WHERE id=?", (vehicle_id,)))

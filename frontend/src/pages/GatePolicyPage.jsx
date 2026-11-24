@@ -49,7 +49,7 @@ export default function GatePolicyPage({lang,session,vehicles}){
     await refresh();setNotice(t('gateSaved',lang))
   })}
   const simulate=e=>{e.preventDefault();run(async()=>{
-    setResult(await request('gate-policy/simulate',{method:'POST',csrf:session.csrf,body:{vehicle_id:Number(vehicle),zone,scenario:{...scenario,at:scenario.at+':00+08:00'}}}))
+    setResult(await request('gate-policy/simulate',{method:'POST',csrf:session.csrf,body:{vehicle_id:Number(vehicle),zone,scenario:{...scenario,at:scenario.at+(scenario.at.length===16?':00':'')+'+08:00'}}}))
   })}
   const select=(label,value,values,change)=><label className="field"><span>{t(label,lang)}</span><select value={value} onChange={e=>change(e.target.value)}>{values.map(v=><option value={v} key={v}>{t(v,lang)}</option>)}</select></label>
   const check=(label,value,change)=><label className="check-field"><input type="checkbox" checked={value} onChange={e=>change(e.target.checked)}/>{t(label,lang)}</label>
@@ -83,7 +83,7 @@ export default function GatePolicyPage({lang,session,vehicles}){
         <button className="button primary" disabled={busy}>{t('saveGrant',lang)}</button>
       </form>}
     </section>}
-    {vehicle&&<section className="panel"><div className="panel-header"><h2>{t('simulateGate',lang)}</h2><p>{t('gatePolicyHint',lang)}</p></div>
+    {vehicle&&<section className="panel"><div className="panel-header"><h2>{t('simulateGate',lang)}</h2><p>{t('gateSimulationSavedOnly',lang)}</p></div>
       <form className="modal-form history-filters" onSubmit={simulate}>
         <label className="field"><span>{t('scenarioTime',lang)}</span><input required type="datetime-local" value={scenario.at} onChange={e=>field('at',e.target.value)}/></label>
         <label className="field"><span>{t('direction',lang)}</span><select value={scenario.direction} onChange={e=>field('direction',e.target.value)}><option value="ENTRY">{t('entry',lang)}</option><option value="EXIT">{t('exit',lang)}</option></select></label>
@@ -97,7 +97,7 @@ export default function GatePolicyPage({lang,session,vehicles}){
         {check('credentialVerified',scenario.additional_credential_verified,v=>field('additional_credential_verified',v))}
         <button className="button primary" disabled={busy}>{t('simulateGate',lang)}</button>
       </form>
-      {result&&<div className="history-summary" role="status"><div><Tag tone={result.decision==='ELIGIBLE'?'good':'warn'}>{t(result.decision,lang)}</Tag><p>{t(result.mode,lang)} · {result.reason}</p><p>{t('conceptualOrder',lang)}: {result.conceptual_order.map(x=>t(x,lang)).join(' → ')||'—'}</p><p>{t('afterPassage',lang)}: {t(result.closure_policy,lang)}</p><strong>SIMULATION ONLY · NO COMMAND SENT</strong></div></div>}
+      {result&&<div className="history-summary" role="status"><div><Tag tone={result.decision==='ELIGIBLE'?'good':'warn'}>{t(result.decision,lang)}</Tag><p>{t(result.mode,lang)} · {t(result.reason,lang)}</p><p>{t('conceptualOrder',lang)}: {result.conceptual_order.map(x=>t(x,lang)).join(' → ')||'—'}</p><p>{t('afterPassage',lang)}: {t(result.closure_policy,lang)}</p><strong>SIMULATION ONLY · NO COMMAND SENT</strong></div></div>}
     </section>}
   </>
 }

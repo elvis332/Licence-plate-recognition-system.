@@ -70,3 +70,30 @@ def test_api_grants_are_time_limited_and_bound_to_plate(tmp_path,monkeypatch):
         assert client.put(f"/api/vehicles/{v['id']}",json={"plate":"XYZ1234","zones":"BOTH"}).status_code==200
         assert client.post("/api/gate-policy/simulate",json=body).json()["decision"]=="DENIED"
         assert any(x["action"]=="GATE_PRIVILEGE_UPDATE" for x in client.get("/api/audit").json())
+
+
+def test_gate_privileges_not_restored_by_plate_reassignment(tmp_path,monkeypatch):
+    monkeypatch.setattr(storage,"DB_PATH",tmp_path/"policy.db")
+    monkeypatch.setenv("LPR_LOCAL_NO_AUTH","true")
+    monkeypatch.setenv("LPR_API_PORT","8000")
+    monkeypatch.setenv("LPR_WEB_PORT","5173")
+    with TestClient(app,client=("127.0.0.1",1234),base_url="http://127.0.0.1:8000") as client:
+        v=client.post("/api/vehicles",json={"plate":"ABC1234","zones":"BOTH"}).json()
+        g=f"/api/gate-policy/grants/{v['id']}/B1"
+        assert client.put(g,json={"main_access":True,"expires_on":"2026-12-31"}).status_code==200
+        for plate in ("XYZ1234","ABC1234"):
+            assert client.put(f"/api/vehicles/{v['id']}",json={"plate":plate}).status_code==200
+        assert client.get("/api/gate-policy").json()["grants"]==[]
+
+def test_policy_endpoints_admin_only(tmp_path,monkeypatch):
+    from backend.app import accounts
+    monkeypatch.setattr(storage,"DB_PATH",tmp_path/"roles.db")
+    monkeypatch.setenv("LPR_LOCAL_NO_AUTH","false")
+    monkeypatch.setenv("LPR_SECURE_COOKIES","false")
+    storage.init_db()
+    accounts.create_user("adminuser","Test-Password-12345","ADMIN","test")
+    accounts.create_user("operatoruser","Test-Password-12345","OPERATOR","test")
+    with TestClient(app) as client:
+        csrf=client.post("/api/login",json={"username":"operatoruser","password":"Test-Password-12345"}).json()["csrf"]
+        assert client.get("/api/gate-policy").status_code==403
+        assert client.put("/api/gate-policy/B1",headers={"x-csrf-token":csrf},json={"layout":"MAIN_OUTSIDE"}).status_code==403
