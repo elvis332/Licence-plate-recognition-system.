@@ -3,6 +3,7 @@
 $ErrorActionPreference = "Stop"
 $ProjectRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 Set-Location -LiteralPath $ProjectRoot
+if ((Get-Service -Name LPR-API -ErrorAction SilentlyContinue) -or (Get-Service -Name LPR-Frontend -ErrorAction SilentlyContinue)) { throw "LPR Windows services installed; use IT service controls instead." }
 Write-Host "[Sander LPR] Project: $ProjectRoot" -ForegroundColor Cyan
 
 $Python = Join-Path $ProjectRoot ".venv\Scripts\python.exe"
@@ -29,7 +30,6 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "Frontend build failed." }
 } finally { Pop-Location }
 
-if ((Get-Service -Name LPR-API -ErrorAction SilentlyContinue) -or (Get-Service -Name LPR-Frontend -ErrorAction SilentlyContinue)) { throw "LPR Windows services installed; use IT service controls instead." }
 $Check = & $Python -m scripts.check_deployment
 if ($LASTEXITCODE -ne 0) { throw "Preflight failed: $Check" }
 $Settings = $Check | ConvertFrom-Json

@@ -124,13 +124,17 @@ def require_auth(request: Request) -> tuple[float, str, str, str, int]:
             origin = request.headers.get("origin")
             if origin:
                 from urllib.parse import urlsplit as parse_origin
-                parsed = parse_origin(origin)
                 try:
-                    trusted_port = parsed.port in (8000, 5173)
+                    parsed = parse_origin(origin)
+                    trusted_port = parsed.port in (
+                        int(os.getenv("LPR_API_PORT", "8000")),
+                        int(os.getenv("LPR_WEB_PORT", "5173")),
+                    )
+                    trusted_origin = (parsed.scheme == "http" and
+                                      parsed.hostname in ("127.0.0.1", "localhost") and trusted_port)
                 except ValueError:
-                    trusted_port = False
-                if (parsed.scheme != "http" or parsed.hostname not in ("127.0.0.1", "localhost")
-                        or not trusted_port):
+                    trusted_origin = False
+                if not trusted_origin:
                     raise HTTPException(403, "Untrusted local pilot origin")
         request.state.actor = "LOCAL_PILOT"
         return (float("inf"), "local", "LOCAL_PILOT", "ADMIN", 0)

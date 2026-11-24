@@ -7,6 +7,7 @@ Set-Location -LiteralPath $Root
 & python -c "import sys,struct; assert sys.version_info[:2]==(3,13) and struct.calcsize('P')==8 and sys.platform=='win32'"
 if ($LASTEXITCODE -ne 0) { throw "Windows x64 Python 3.13 required." }
 $BuildVenv = Join-Path $Root "_offline\build-venv"
+if (Test-Path $BuildVenv) { throw "Existing build-venv found. Review and remove that disposable environment before building a fresh lock." }
 & python -m venv $BuildVenv
 if ($LASTEXITCODE -ne 0) { throw "Build environment failed" }
 $Py = Join-Path $BuildVenv "Scripts\python.exe"

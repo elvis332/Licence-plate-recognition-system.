@@ -32,3 +32,14 @@ def test_port_collision_rejected(tmp_path,clean_env):
     (tmp_path/".env").write_text("LPR_API_PORT=8001\nLPR_WEB_PORT=8001\n")
     with pytest.raises(ValueError):
         settings(tmp_path)
+
+
+def test_first_admin_bootstrap_uses_named_account_and_refuses_second(tmp_path,monkeypatch):
+    from backend.app import storage
+    from scripts.create_admin import provision
+    monkeypatch.setattr(storage,"DB_PATH",tmp_path/"lpr.db")
+    admin=provision("valen","unique-test-password-123")
+    assert admin["username"]=="valen" and admin["role"]=="ADMIN"
+    assert "password_hash" not in admin
+    with pytest.raises(ValueError,match="already"):
+        provision("other","unique-test-password-456")

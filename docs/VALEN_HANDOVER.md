@@ -30,8 +30,9 @@ were copied. No gate output exists.
 4. Choose distinct ports (example API 8001 / UI 5174; verify they are free).
    Set LPR_API_PORT=8001, LPR_WEB_PORT=5174, LPR_WEB_HOST=127.0.0.1,
    LPR_LOCAL_NO_AUTH=false, LPR_SECURE_COOKIES=true and an absolute private
-   LPR_DB_PATH. Reserve EMS ports 8000/5173. Provision named administrator on
-   trusted development instance or via controlled bootstrap before enabling services.
+   LPR_DB_PATH. Reserve EMS ports 8000/5173. Provision first named administrator directly on the target using the
+   interactive script: .\.venv\Scripts\python.exe -m scripts.create_admin
+   (services stopped; prompts for password without command-line exposure).
    Do not expose the bootstrap or passwordless application to the network.
 5. IT configures ACLs: WinSW runs LocalService with read/execute on LPR code,
    read .env, modify permissions on separate LPR DB, logs and OCR cache.
