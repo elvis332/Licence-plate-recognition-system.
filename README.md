@@ -89,3 +89,7 @@ Automation tests Python 3.11 and 3.13 and compiles the frontend. See docs/ARCHIT
 The Cameras screen now supports editing saved camera settings **without exposing stored RTSP passwords**. Configure B1/FRONT, ENTRY/EXIT, enabled/disabled, an optional replacement camera stream, and a rectangular **recognition region** measured as percentages of the image. A turquoise outline shows the ROI on a preview. Video preview stays full-frame, while OCR examines the selected area. Leaving the stream field empty on edit preserves the existing source and credentials. The database upgrade retains all previously configured cameras and their logs.
 
 This allows a future camera replacement or new RTSP stream to be configured without rewriting recognition logic. The underlying ordinary-camera OCR has **not** been field-benchmarked; these are calibration facilities, not proof of recognition accuracy. All physical gate outputs remain disconnected.
+
+## v0.7 Administration and retained history
+
+The Access Events page provides server-side filters, pagination, Taiwan-local date ranges and Excel export (maximum 10,000 matching retained records). Reports distinguish CAMERA and TEST observations and do not claim actual vehicle passages. See docs/ADMINISTRATION.md for named account setup, permission boundaries and audit limitations.

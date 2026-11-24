@@ -78,3 +78,6 @@ This is not a verified Taiwan ANPR product. Measure day/night recognition agains
 Camera settings are stored in the **standalone LPR database**, not EMS. The API supports creating and editing USB/RTSP/HTTP(S) sources, entry/exit direction, active state, and a configurable percentage-based plate recognition region of interest (ROI). Existing camera records migrate automatically to full-frame ROI. Live video preview always shows the complete image, with a visible ROI outline; OCR receives only the selected portion. Camera stream credentials are masked in list responses, and an edited source may be left empty to retain them.
 
 **Why this matters:** a camera make/model or RTSP URL change can be handled in settings, without touching the OCR/authorization/website code. Each video stream still requires a real on-site validation. No hardware-controller adapter is enabled in this release.
+
+## v0.7 administration
+Named accounts and audit data live in the independent LPR store. ADMIN manages users/cameras, OPERATOR manages vehicle eligibility and exports, VIEWER reads observations only. Account updates revoke prior sessions. Historical filtering and bounded Excel exports are server-side. See docs/ADMINISTRATION.md; application audit records are not tamper-proof and external logging is still needed for production. No physical gate interface exists.

@@ -16,13 +16,13 @@ from urllib.parse import urlsplit
 import cv2
 import numpy as np
 from dotenv import load_dotenv
-from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, Response, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 load_dotenv()
-from .. import storage  # noqa: E402 — environment loaded before DB path
+from .. import storage, accounts, reports  # noqa: E402 — environment loaded before DB path
 from ..cameras import CameraManager  # noqa: E402
 from ..recognition import Recognizer, RecognitionUnavailable, RecognitionError, is_valid_plate, normalize_plate  # noqa: E402
 
@@ -30,7 +30,7 @@ ROOT = Path(__file__).resolve().parents[3]
 WEB = ROOT / "frontend" / "dist"
 SESSION_COOKIE = "sander_lpr_session"
 SESSION_SECONDS = 12 * 60 * 60
-sessions: dict[str, tuple[float, str]] = {}
+sessions: dict[str, tuple[float, str, str, str, int]] = {}
 login_attempts: dict[str, list[float]] = {}
 recognizer = Recognizer()
 
@@ -58,9 +58,12 @@ cameras = CameraManager(recognizer, record_plate)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     password = os.getenv("LPR_ADMIN_PASSWORD", "")
-    if not local_passwordless_mode() and (len(password) < 12 or password == "REPLACE_WITH_A_LONG_UNIQUE_PASSWORD"):
-        raise RuntimeError("Set LPR_ADMIN_PASSWORD to a unique password of 12+ characters in .env")
     storage.init_db()
+    if not local_passwordless_mode() and not storage.one("SELECT id FROM users LIMIT 1") and (
+            len(password) < 12 or password == "REPLACE_WITH_A_LONG_UNIQUE_PASSWORD"):
+        raise RuntimeError("Create a named administrator or set a unique temporary bootstrap password")
+    sessions.clear()
+    login_attempts.clear()
     storage.purge_old_events()
     for camera in storage.rows("SELECT * FROM cameras WHERE enabled=1"):
         cameras.restart(camera=camera)
@@ -70,7 +73,7 @@ async def lifespan(app: FastAPI):
         cameras.shutdown()
 
 
-app = FastAPI(title="Sander Facility Engineering | License Plate Recognition", version="0.3.0",
+app = FastAPI(title="Sander Facility Engineering | License Plate Recognition", version="0.7.0",
               lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 app.mount("/assets", StaticFiles(directory=WEB / "assets", check_dir=False), name="assets")
 
@@ -78,6 +81,18 @@ app.mount("/assets", StaticFiles(directory=WEB / "assets", check_dir=False), nam
 @app.middleware("http")
 async def add_security_headers(request: Request, call_next):
     response = await call_next(request)
+    actor = getattr(request.state, "actor", None)
+    path = request.url.path
+    if actor and request.method in ("POST","PUT","DELETE") and (
+            path.startswith("/api/vehicles") or path.startswith("/api/cameras")
+            or path == "/api/recognition/image"):
+        try:
+            accounts.audit(actor,request.method,path,response.status_code)
+        except Exception:
+            # Do not misreport a completed change as failed, or log request data.
+            import logging
+            logging.getLogger("sander-lpr").error("AUDIT_WRITE_FAILED")
+            response.headers["X-LPR-Audit"] = "write-failed"
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "no-referrer"
@@ -90,7 +105,7 @@ async def add_security_headers(request: Request, call_next):
     return response
 
 
-def require_auth(request: Request) -> tuple[float, str]:
+def require_auth(request: Request) -> tuple[float, str, str, str, int]:
     if local_passwordless_mode():
         if not is_loopback_request(request):
             raise HTTPException(403, "Passwordless pilot is restricted to localhost")
@@ -108,13 +123,24 @@ def require_auth(request: Request) -> tuple[float, str]:
                 if (parsed.scheme != "http" or parsed.hostname not in ("127.0.0.1", "localhost")
                         or not trusted_port):
                     raise HTTPException(403, "Untrusted local pilot origin")
-        return (float("inf"), "local")
+        request.state.actor = "LOCAL_PILOT"
+        return (float("inf"), "local", "LOCAL_PILOT", "ADMIN", 0)
     token = request.cookies.get(SESSION_COOKIE, "")
     session = sessions.get(token) if token else None
     if not session or session[0] <= time.time():
         if token:
             sessions.pop(token, None)
         raise HTTPException(401, "Login required")
+    if session[2] == "BOOTSTRAP":
+        if storage.one("SELECT id FROM users LIMIT 1"):
+            sessions.pop(token, None)
+            raise HTTPException(401, "Named accounts now required; sign in again")
+    else:
+        account = storage.one("SELECT active,role,version FROM users WHERE username=?", (session[2],))
+        if not account or not account["active"] or account["version"] != session[4]:
+            sessions.pop(token, None)
+            raise HTTPException(401, "Session revoked; sign in again")
+    request.state.actor = session[2]
     if request.method not in ("GET", "HEAD", "OPTIONS"):
         supplied = request.headers.get("x-csrf-token", "")
         if not supplied or not hmac.compare_digest(supplied, session[1]):
@@ -122,8 +148,21 @@ def require_auth(request: Request) -> tuple[float, str]:
     return session
 
 
+def require_admin(session=Depends(require_auth)):
+    if session[3] != "ADMIN":
+        raise HTTPException(403, "Administrator permission required")
+    return session
+
+
+def require_operator(session=Depends(require_auth)):
+    if session[3] not in ("ADMIN", "OPERATOR"):
+        raise HTTPException(403, "Operator permission required")
+    return session
+
+
 class LoginIn(BaseModel):
-    password: str
+    username: str = Field(default="admin", max_length=64)
+    password: str = Field(max_length=256)
 
 
 @app.post("/api/login")
@@ -131,25 +170,33 @@ def login(data: LoginIn, request: Request):
     if local_passwordless_mode():
         if not is_loopback_request(request):
             raise HTTPException(403, "Passwordless pilot is restricted to localhost")
-        return {"authenticated": True, "csrf": "local", "local_no_auth": True}
+        return {"authenticated": True, "csrf": "local", "local_no_auth": True,
+                "username":"LOCAL_PILOT","role":"ADMIN"}
     remote = request.client.host if request.client else "unknown"
     now = time.time()
     history = [stamp for stamp in login_attempts.get(remote, []) if now - stamp < 600]
     if len(history) >= 8:
         raise HTTPException(429, "Too many attempts; try again later")
-    expected = os.getenv("LPR_ADMIN_PASSWORD", "")
-    # Compare fixed-length digests; never log a password.
-    valid = len(expected) >= 12 and hmac.compare_digest(
-        hashlib.sha256(data.password.encode()).digest(),
-        hashlib.sha256(expected.encode()).digest(),
-    )
+    username = data.username.strip().lower()
+    account = storage.one("SELECT * FROM users WHERE username=?", (username,))
+    named = storage.one("SELECT id FROM users LIMIT 1")
+    if named:
+        valid = bool(account and account["active"] and accounts.verify(data.password, account["password_hash"]))
+        actor, role, version = (account["username"], account["role"], account["version"]) if account else ("UNKNOWN","VIEWER",0)
+    else:
+        expected = os.getenv("LPR_ADMIN_PASSWORD", "")
+        valid = username == "admin" and len(expected) >= 12 and hmac.compare_digest(
+            hashlib.sha256(data.password.encode()).digest(), hashlib.sha256(expected.encode()).digest())
+        actor, role, version = "BOOTSTRAP", "ADMIN", 0
     if not valid:
         login_attempts[remote] = (history + [now])[-8:]
+        accounts.audit("UNKNOWN", "LOGIN_FAILED", "login", 401)
         raise HTTPException(401, "Invalid credentials")
     login_attempts.pop(remote, None)
     token, csrf = secrets.token_urlsafe(40), secrets.token_urlsafe(32)
-    sessions[token] = (now + SESSION_SECONDS, csrf)
-    response = JSONResponse({"authenticated": True, "csrf": csrf})
+    accounts.audit(actor,"LOGIN","login",200)
+    sessions[token] = (now + SESSION_SECONDS, csrf, actor, role, version)
+    response = JSONResponse({"authenticated": True, "csrf": csrf, "username":actor,"role":role})
     response.set_cookie(
         SESSION_COOKIE, token, httponly=True, samesite="strict",
         secure=os.getenv("LPR_SECURE_COOKIES", "false").lower() == "true",
@@ -161,13 +208,14 @@ def login(data: LoginIn, request: Request):
 @app.get("/api/me")
 def me(session=Depends(require_auth)):
     return {"authenticated": True, "csrf": session[1], "mode": "OBSERVE_ONLY",
-            "local_no_auth": local_passwordless_mode()}
+            "local_no_auth": local_passwordless_mode(), "username":session[2],"role":session[3]}
 
 
 @app.post("/api/logout")
 def logout(request: Request, session=Depends(require_auth)):
     if local_passwordless_mode():
         return {"ok": True}
+    accounts.audit(session[2],"LOGOUT","logout",200)
     sessions.pop(request.cookies.get(SESSION_COOKIE, ""), None)
     response = JSONResponse({"ok": True})
     response.delete_cookie(SESSION_COOKIE, path="/")
@@ -197,7 +245,7 @@ def list_vehicles(session=Depends(require_auth)):
 
 
 @app.post("/api/vehicles", status_code=201)
-def create_vehicle(data: VehicleInput, session=Depends(require_auth)):
+def create_vehicle(data: VehicleInput, session=Depends(require_operator)):
     try:
         ident = storage.execute(
             "INSERT INTO vehicles (plate,owner,zones,active,expires_on,created_at) VALUES (?,?,?,?,?,?)",
@@ -210,7 +258,7 @@ def create_vehicle(data: VehicleInput, session=Depends(require_auth)):
 
 
 @app.put("/api/vehicles/{vehicle_id}")
-def update_vehicle(vehicle_id: int, data: VehicleInput, session=Depends(require_auth)):
+def update_vehicle(vehicle_id: int, data: VehicleInput, session=Depends(require_operator)):
     if not storage.one("SELECT id FROM vehicles WHERE id=?", (vehicle_id,)):
         raise HTTPException(404, "Vehicle not found")
     try:
@@ -225,7 +273,7 @@ def update_vehicle(vehicle_id: int, data: VehicleInput, session=Depends(require_
 
 
 @app.delete("/api/vehicles/{vehicle_id}")
-def delete_vehicle(vehicle_id: int, session=Depends(require_auth)):
+def delete_vehicle(vehicle_id: int, session=Depends(require_operator)):
     with storage.db() as conn:
         if not conn.execute("DELETE FROM vehicles WHERE id=?", (vehicle_id,)).rowcount:
             raise HTTPException(404, "Vehicle not found")
@@ -298,7 +346,7 @@ def list_cameras(session=Depends(require_auth)):
 
 
 @app.post("/api/cameras", status_code=201)
-def create_camera(data: CameraInput, session=Depends(require_auth)):
+def create_camera(data: CameraInput, session=Depends(require_admin)):
     ident = storage.execute(
         """INSERT INTO cameras(name,zone,direction,source,enabled,created_at,
                                roi_left,roi_top,roi_width,roi_height)
@@ -312,7 +360,7 @@ def create_camera(data: CameraInput, session=Depends(require_auth)):
 
 
 @app.put("/api/cameras/{camera_id}")
-def update_camera(camera_id: int, data: CameraUpdate, session=Depends(require_auth)):
+def update_camera(camera_id: int, data: CameraUpdate, session=Depends(require_admin)):
     old = storage.one("SELECT * FROM cameras WHERE id=?", (camera_id,))
     if not old:
         raise HTTPException(404, "Camera not found")
@@ -336,7 +384,7 @@ def update_camera(camera_id: int, data: CameraUpdate, session=Depends(require_au
 
 
 @app.delete("/api/cameras/{camera_id}")
-def delete_camera(camera_id: int, session=Depends(require_auth)):
+def delete_camera(camera_id: int, session=Depends(require_admin)):
     try:
         cameras.restart(camera_id=camera_id)
     except RuntimeError as exc:
@@ -366,6 +414,78 @@ def list_events(limit: int = 75, session=Depends(require_auth)):
         (max(1, min(limit, 200)),),
     )
 
+
+class NewUser(BaseModel):
+    username: str = Field(min_length=3, max_length=64, pattern=r"^[a-zA-Z0-9_.-]+$")
+    password: str = Field(min_length=12, max_length=256)
+    role: Literal["ADMIN","OPERATOR","VIEWER"]
+
+class EditUser(BaseModel):
+    role: Literal["ADMIN","OPERATOR","VIEWER"]
+    active: bool
+    password: str | None = Field(default=None, min_length=12, max_length=256)
+
+@app.get("/api/users")
+def users(session=Depends(require_admin)):
+    return accounts.list_users()
+
+@app.post("/api/users",status_code=201)
+def add_user(data: NewUser, session=Depends(require_admin)):
+    if data.username.lower() in ("bootstrap","local_pilot"):
+        raise HTTPException(422,"Reserved account name")
+    try:
+        return accounts.create_user(data.username.lower(),data.password,data.role,session[2])
+    except sqlite3.IntegrityError:
+        raise HTTPException(409,"Username already exists") from None
+    except ValueError as exc:
+        raise HTTPException(409,str(exc)) from None
+
+@app.put("/api/users/{ident}")
+def change_user(ident:int,data:EditUser,session=Depends(require_admin)):
+    try:
+        return accounts.update_user(ident,data.role,data.active,data.password,session[2])
+    except LookupError:
+        raise HTTPException(404,"User not found") from None
+    except ValueError as exc:
+        raise HTTPException(409,str(exc)) from None
+
+@app.get("/api/audit")
+def audit_list(limit:int=Query(100,ge=1,le=500),session=Depends(require_admin)):
+    return storage.rows("SELECT * FROM audit_log ORDER BY id DESC LIMIT ?",(limit,))
+
+def event_filters(
+    plate: str = Query("",max_length=16),
+    zone: Literal["B1","FRONT"] | None = None,
+    direction: Literal["ENTRY","EXIT","UNSPECIFIED"] | None = None,
+    decision: Literal["AUTHORIZED","DENIED"] | None = None,
+    source_kind: Literal["CAMERA","TEST"] | None = None,
+    start: date | None = None, end: date | None = None,
+):
+    return dict(plate=plate,zone=zone,direction=direction,decision=decision,
+                source_kind=source_kind,start=start,end=end)
+
+@app.get("/api/history")
+def event_history(filters=Depends(event_filters),limit:int=Query(50,ge=1,le=200),
+                  offset:int=Query(0,ge=0),session=Depends(require_auth)):
+    storage.purge_old_events()
+    try:
+        return reports.event_query(**filters,limit=limit,offset=offset)
+    except (ValueError,OverflowError) as exc:
+        raise HTTPException(422,str(exc)) from None
+
+@app.get("/api/history/export.xlsx")
+def export_history(filters=Depends(event_filters),session=Depends(require_operator)):
+    storage.purge_old_events()
+    try:
+        result=reports.event_query(**filters,limit=10000,offset=0)
+    except (ValueError,OverflowError) as exc:
+        raise HTTPException(422,str(exc)) from None
+    if result["total"]>10000:
+        raise HTTPException(422,"Narrow the filters to export at most 10,000 observations")
+    content=reports.workbook(result["items"])
+    accounts.audit(session[2],"EXPORT","access_history",200)
+    return Response(content,media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition":'attachment; filename="sander-lpr-events.xlsx"'})
 
 @app.get("/api/overview")
 def overview(session=Depends(require_auth)):
@@ -403,7 +523,7 @@ class PreviewInput(BaseModel):
 
 
 @app.post("/api/decisions/preview")
-def preview_decision(data: PreviewInput, session=Depends(require_auth)):
+def preview_decision(data: PreviewInput, session=Depends(require_operator)):
     plate = normalize_plate(data.plate)
     if not is_valid_plate(plate):
         raise HTTPException(422, "Plate does not match supported patterns")
@@ -414,7 +534,7 @@ def preview_decision(data: PreviewInput, session=Depends(require_auth)):
 @app.post("/api/recognition/image")
 async def recognize_image(
     file: UploadFile = File(...), zone: Literal["B1", "FRONT"] = Form("B1"),
-    session=Depends(require_auth),
+    session=Depends(require_operator),
 ):
     if file.content_type not in ("image/jpeg", "image/png", "image/webp"):
         raise HTTPException(415, "JPEG, PNG or WebP image required")

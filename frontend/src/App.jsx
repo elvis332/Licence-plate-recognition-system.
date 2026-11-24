@@ -10,6 +10,21 @@ import {
 } from 'lucide-react'
 
 const text = {
+  accounts:['Accounts & audit','帳號與稽核'], username:['Username','使用者名稱'],
+  role:['Role','權限角色'], adminRole:['Administrator','管理員'],
+  operatorRole:['Operator','操作員'], viewerRole:['Viewer','唯讀人員'],
+  newAccount:['Create account','新增帳號'], saveAccount:['Save account','儲存帳號'],
+  accountHelp:['Named accounts are required before server deployment. Local pilot actions are recorded as LOCAL_PILOT.','正式部署前須啟用具名帳號。本機測試操作記錄為 LOCAL_PILOT。'],
+  auditTitle:['Recent audit records','最近稽核紀錄'], actor:['Actor','操作人員'],
+  action:['Action','操作'], target:['Target','目標'], outcome:['HTTP status','HTTP 狀態'],
+  accountPassword:['Password (12+ characters)','密碼（至少12字元）'],
+  keepPassword:['Leave blank to retain the current password','留空保留原密碼'],
+  fromDate:['From date','開始日期'], toDate:['To date','結束日期'],
+  filter:['Apply filters','套用篩選'], clearFilters:['Clear','清除'],
+  exportExcel:['Export Excel','匯出 Excel'], previous:['Previous','上一頁'],
+  next:['Next','下一頁'], records:['records','筆紀錄'], readOnly:['Read only','唯讀'],
+  historyHint:['Retained observations, not confirmed vehicle passages. Dates use Taiwan time.','保留的辨識紀錄，並非已確認通行；日期採台灣時間。'],
+  exportLimit:['Narrow filters to export at most 10,000 records.','請縮小篩選範圍，每次最多匯出 10,000 筆紀錄。'],
   app:['Parking Access Intelligence','停車場智慧門禁管理'],
   facility:['FACILITY ENGINEERING','設施工程管理'],
   workspace:['WORKSPACE','管理中心'],
@@ -85,6 +100,7 @@ const navItems = [
   ['vehicles',CarFront,'vehicles'],
   ['activity',History,'activity'],
   ['system',Settings2,'system'],
+  ['accounts',KeyRound,'accounts'],
 ]
 const t = (key,lang) => text[key]?.[lang === 'zh' ? 1 : 0] ?? key
 const dateDisplay = (iso,lang) => {
@@ -146,7 +162,7 @@ function EventTable({events,lang,emptyDetail}){
     </tr>):<tr><td colSpan="7"><Empty icon={History} title={t('noEvents',lang)} description={emptyDetail||t('noEventsDesc',lang)}/></td></tr>}</tbody>
   </table></div>
 }
-function CameraCard({camera,lang,onDelete,onEdit,tick}){
+function CameraCard({camera,lang,onDelete,onEdit,tick,canManage}){
   const [broken,setBroken]=useState(false)
   const status=camera.status||'OFFLINE', live=['LIVE','VIDEO_ONLY','OCR_ERROR','EVENT_ERROR'].includes(status)
   useEffect(()=>setBroken(false),[tick,camera.id])
@@ -164,7 +180,7 @@ function CameraCard({camera,lang,onDelete,onEdit,tick}){
       <div className="feed-overlay"><ScanLine size={15}/> {t('liveCam',lang)}</div>
     </div>
     <div className="camera-body">
-      <div className="camera-title"><div><h3>{camera.name}</h3><p>{zoneLabel(camera.zone,lang)} · {dirLabel(camera.direction,lang)}</p></div><div className="table-actions"><button className="icon-button" onClick={()=>onEdit(camera)} title={t('editCamera',lang)} aria-label={t('editCamera',lang)}><Pencil size={16}/></button><button className="icon-button danger-hover" onClick={()=>onDelete(camera)} title={t('remove',lang)} aria-label={t('remove',lang)}><Trash2 size={16}/></button></div></div>
+      <div className="camera-title"><div><h3>{camera.name}</h3><p>{zoneLabel(camera.zone,lang)} · {dirLabel(camera.direction,lang)}</p></div>{canManage&&<div className="table-actions"><button className="icon-button" onClick={()=>onEdit(camera)} title={t('editCamera',lang)} aria-label={t('editCamera',lang)}><Pencil size={16}/></button><button className="icon-button danger-hover" onClick={()=>onDelete(camera)} title={t('remove',lang)} aria-label={t('remove',lang)}><Trash2 size={16}/></button></div>}</div>
       <div className="cam-meta"><span><MonitorDot size={14}/> {camera.frame_width&&camera.frame_height?camera.frame_width+' × '+camera.frame_height:'—'}</span><span><RefreshCw size={14}/> {camera.reconnect_count||0} {t('reconnects',lang).toLowerCase()}</span></div>
       <div className="cam-address">{camera.source_label||'—'}</div>
     </div>
@@ -181,6 +197,88 @@ function Dialog({title,onClose,children,desc}){
     {children}
   </section></div>
 }
+const emptyFilters={plate:'',zone:'',direction:'',decision:'',source_kind:'',start:'',end:''}
+function HistoryPanel({lang,canExport}){
+  const [draft,setDraft]=useState(emptyFilters)
+  const [filters,setFilters]=useState(emptyFilters)
+  const [offset,setOffset]=useState(0)
+  const [result,setResult]=useState({items:[],total:0,limit:50})
+  const [error,setError]=useState('')
+  const [busy,setBusy]=useState(false)
+  const [reload,setReload]=useState(0)
+  const params=useMemo(()=>new URLSearchParams(Object.entries(filters).filter(([,v])=>v)),[filters])
+  useEffect(()=>{
+    let current=true
+    setBusy(true);setError('')
+    request('history?'+new URLSearchParams([...params,['limit','50'],['offset',String(offset)]])).then(r=>{if(current)setResult(r)}).catch(e=>{if(current){setError(e.message);setResult({items:[],total:0,limit:50})}}).finally(()=>{if(current)setBusy(false)})
+    return()=>{current=false}
+  },[params,offset,reload])
+  const apply=e=>{e.preventDefault();setOffset(0);setFilters({...draft})}
+  const clear=()=>{setDraft(emptyFilters);setFilters({...emptyFilters});setOffset(0)}
+  const download=async()=>{
+    try{
+      setError('')
+      const response=await fetch('/api/history/export.xlsx?'+params,{credentials:'same-origin'})
+      if(!response.ok){const data=await response.json();throw Error(typeof data.detail==='string'?data.detail:'Export failed')}
+      const url=URL.createObjectURL(await response.blob())
+      const a=document.createElement('a');a.href=url;a.download='sander-lpr-events.xlsx';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)
+    }catch(e){setError(e.message)}
+  }
+  const options=(key,values)=> <label className="field"><span>{t(key==='zone'?'area':key==='source_kind'?'source':key,lang)}</span><select value={draft[key]} onChange={e=>setDraft({...draft,[key]:e.target.value})}><option value="">{t('all',lang)}</option>{values.map(([v,label])=><option value={v} key={v}>{t(label,lang)}</option>)}</select></label>
+  return <section className="panel recent-panel"><div className="panel-header"><div><h2>{t('activity',lang)}</h2><p>{t('historyHint',lang)}</p></div><button className="button secondary small" onClick={()=>setReload(v=>v+1)}><RefreshCw size={15}/>{t('refresh',lang)}</button></div>
+    <form className="history-filters" onSubmit={apply}>
+      <label className="field"><span>{t('plate',lang)}</span><input maxLength={16} value={draft.plate} onChange={e=>setDraft({...draft,plate:e.target.value})} placeholder="ABC-1234"/></label>
+      {options('zone',[['B1','b1'],['FRONT','front']])}
+      {options('direction',[['ENTRY','entry'],['EXIT','exit'],['UNSPECIFIED','unassigned']])}
+      {options('decision',[['AUTHORIZED','authorized'],['DENIED','unauthorized']])}
+      {options('source_kind',[['CAMERA','live'],['TEST','test']])}
+      <label className="field"><span>{t('fromDate',lang)}</span><input type="date" value={draft.start} onChange={e=>setDraft({...draft,start:e.target.value})}/></label>
+      <label className="field"><span>{t('toDate',lang)}</span><input type="date" value={draft.end} onChange={e=>setDraft({...draft,end:e.target.value})}/></label>
+      <div className="table-actions"><button className="button primary" type="submit"><Search size={15}/>{t('filter',lang)}</button><button type="button" className="button secondary" onClick={clear}>{t('clearFilters',lang)}</button></div>
+    </form>
+    {error&&<div className="error-banner">{error}</div>}
+    <div className="history-summary"><strong>{busy?t('checking',lang):result.total+' '+t('records',lang)}</strong>{canExport&&<button className="button secondary small" disabled={busy||result.total===0||result.total>10000} onClick={download}><FileText size={16}/>{t('exportExcel',lang)}</button>}</div>
+    {result.total>10000&&<p className="history-summary">{t('exportLimit',lang)}</p>}
+    <EventTable events={result.items} lang={lang} emptyDetail={t('historyHint',lang)}/>
+    <div className="history-summary"><button className="button secondary small" disabled={busy||offset===0} onClick={()=>setOffset(v=>Math.max(0,v-50))}>{t('previous',lang)}</button><span>{result.total?offset+1:0}–{Math.min(offset+result.items.length,result.total)} / {result.total}</span><button className="button secondary small" disabled={busy||offset+50>=result.total} onClick={()=>setOffset(v=>v+50)}>{t('next',lang)}</button></div>
+  </section>
+}
+function AccountsPanel({lang,session}){
+  const [users,setUsers]=useState([])
+  const [audit,setAudit]=useState([])
+  const [edit,setEdit]=useState(null)
+  const [error,setError]=useState('')
+  const [busy,setBusy]=useState(false)
+  const roles=[['ADMIN','adminRole'],['OPERATOR','operatorRole'],['VIEWER','viewerRole']]
+  const refresh=useCallback(async()=>{
+    try{const [u,a]=await Promise.all([request('users'),request('audit?limit=100')]);setUsers(u);setAudit(a)}
+    catch(e){setError(e.message)}
+  },[])
+  useEffect(()=>{refresh()},[refresh])
+  const save=async e=>{
+    e.preventDefault();setBusy(true);setError('')
+    try{
+      const body=edit.id?{role:edit.role,active:edit.active,password:edit.password||null}:{username:edit.username,role:edit.role,password:edit.password}
+      await request(edit.id?'users/'+edit.id:'users',{method:edit.id?'PUT':'POST',csrf:session.csrf,body})
+      setEdit(null);await refresh()
+    }catch(e){setError(e.message)}finally{setBusy(false)}
+  }
+  return <>
+    {error&&<div className="error-banner">{error}</div>}
+    <section className="panel"><div className="panel-header"><div><h2>{t('accounts',lang)}</h2><p>{t('accountHelp',lang)}</p></div><button className="button primary" onClick={()=>setEdit({username:'',password:'',role:users.length?'VIEWER':'ADMIN',active:true})}><Plus size={16}/>{t('newAccount',lang)}</button></div>
+    <div className="table-scroll"><table className="data-table"><thead><tr><th>{t('username',lang)}</th><th>{t('role',lang)}</th><th>{t('status',lang)}</th><th>{t('time',lang)}</th><th/></tr></thead><tbody>{users.map(u=><tr key={u.id}><td>{u.username}</td><td>{t(roles.find(([r])=>r===u.role)?.[1]||u.role,lang)}</td><td><Tag tone={u.active?'good':'muted'}>{t(u.active?'active':'inactive',lang)}</Tag></td><td>{dateDisplay(u.created_at,lang)}</td><td><button className="icon-button" onClick={()=>setEdit({...u,password:''})} title={t('edit',lang)}><Pencil size={16}/></button></td></tr>)}</tbody></table></div></section>
+    <section className="panel upload-panel"><div className="panel-header"><h2>{t('auditTitle',lang)}</h2><button className="button secondary small" onClick={refresh}>{t('refresh',lang)}</button></div><div className="table-scroll"><table className="data-table"><thead><tr><th>{t('time',lang)}</th><th>{t('actor',lang)}</th><th>{t('action',lang)}</th><th>{t('target',lang)}</th><th>{t('outcome',lang)}</th></tr></thead><tbody>{audit.map(a=><tr key={a.id}><td>{dateDisplay(a.occurred_at,lang)}</td><td>{a.actor}</td><td>{a.action}</td><td>{a.target}</td><td>{a.status}</td></tr>)}</tbody></table></div></section>
+    {edit&&<Dialog title={t(edit.id?'edit':'newAccount',lang)} onClose={()=>setEdit(null)}><form className="modal-form" onSubmit={save}>
+    <label className="field"><span>{t('username',lang)}</span><input required disabled={!!edit.id} minLength={3} maxLength={64} pattern="[a-zA-Z0-9_.\-]+" value={edit.username} onChange={e=>setEdit({...edit,username:e.target.value})}/></label>
+    <label className="field"><span>{t('accountPassword',lang)}</span><input type="password" autoComplete="new-password" required={!edit.id} minLength={12} maxLength={256} value={edit.password} onChange={e=>setEdit({...edit,password:e.target.value})}/>{edit.id&&<small>{t('keepPassword',lang)}</small>}</label>
+    <label className="field"><span>{t('role',lang)}</span><select value={edit.role} onChange={e=>setEdit({...edit,role:e.target.value})}>{roles.map(([r,k])=><option key={r} value={r}>{t(k,lang)}</option>)}</select></label>
+    {edit.id&&<label className="check-field"><input type="checkbox" checked={edit.active} onChange={e=>setEdit({...edit,active:e.target.checked})}/>{t('active',lang)}</label>}
+    {error&&<p className="field-error">{error}</p>}
+    <div className="modal-actions"><button type="button" className="button secondary" onClick={()=>setEdit(null)}>{t('cancel',lang)}</button><button className="button primary" disabled={busy}>{t('saveAccount',lang)}</button></div>
+    </form></Dialog>}
+  </>
+}
+
 const initialVehicle={plate:'',owner:'',zones:'BOTH',active:true,expires_on:''}
 const initialCamera={name:'',zone:'B1',direction:'UNSPECIFIED',source:'',enabled:true,roi_left:0,roi_top:0,roi_width:100,roi_height:100}
 export default function App(){
@@ -189,6 +287,7 @@ export default function App(){
   const [mobileNav,setMobileNav]=useState(false)
   const [session,setSession]=useState(null)
   const [password,setPassword]=useState('')
+  const [username,setUsername]=useState('admin')
   const [loginError,setLoginError]=useState('')
   const [data,setData]=useState({overview:{},vehicles:[],cameras:[],events:[],accessPoints:[]})
   const [lastUpdate,setLastUpdate]=useState(null)
@@ -264,31 +363,33 @@ export default function App(){
   }
   const login=async e=>{
     e.preventDefault();setBusy(true);setLoginError('')
-    try{setSession(await request('login',{method:'POST',body:{password}}));setPassword('')}
+    try{setSession(await request('login',{method:'POST',body:{username,password}}));setPassword('')}
     catch(e){setLoginError(e.message)}finally{setBusy(false)}
   }
   const logout=async()=>{try{await request('logout',{method:'POST',csrf})}catch{}setSession(null)}
   const navigate=target=>{setPage(target);setMobileNav(false)}
-  if(!session)return <div className="auth-screen"><div className="auth-card"><Brand lang={lang}/><div className="auth-hero"><ShieldCheck size={27}/></div><h1>{t('signIn',lang)}</h1><p>{t('app',lang)}</p><form onSubmit={login}><label>{t('password',lang)}<input type="password" autoFocus required value={password} onChange={e=>setPassword(e.target.value)}/></label><button type="submit" disabled={busy} className="button primary full">{t('signInBtn',lang)} <ArrowRight size={17}/></button>{loginError&&<p className="field-error">{loginError}</p>}</form></div></div>
+  if(!session)return <div className="auth-screen"><div className="auth-card"><Brand lang={lang}/><div className="auth-hero"><ShieldCheck size={27}/></div><h1>{t('signIn',lang)}</h1><p>{t('app',lang)}</p><form onSubmit={login}><label>{t('username',lang)}<input required autoComplete="username" value={username} onChange={e=>setUsername(e.target.value)}/></label><label>{t('password',lang)}<input type="password" autoFocus required value={password} onChange={e=>setPassword(e.target.value)}/></label><button type="submit" disabled={busy} className="button primary full">{t('signInBtn',lang)} <ArrowRight size={17}/></button>{loginError&&<p className="field-error">{loginError}</p>}</form></div></div>
   const {overview,events,cameras,accessPoints}=data
+  const canManage=session.role==='ADMIN'
+  const canOperate=canManage||session.role==='OPERATOR'
   return <div className="app">
     {mobileNav&&<div className="nav-backdrop" onClick={()=>setMobileNav(false)}/>}
     <aside className={'sidebar '+(mobileNav?'sidebar-open':'')}>
       <div className="sidebar-brand"><Brand lang={lang}/></div>
       <div className="sidebar-site"><span className="site-icon"><Building2 size={19}/></span><div><strong>{t('site',lang)}</strong><small>{t('siteDesc',lang)}</small></div><ChevronDown size={15}/></div>
       <p className="nav-label">{t('workspace',lang)}</p>
-      <nav aria-label={t('nav',lang)}>{navItems.map(([key,Icon,label])=><button key={key} className={'nav-link '+(page===key?'active':'')} onClick={()=>navigate(key)}><Icon size={19} strokeWidth={page===key?2.3:1.8}/><span>{t(label,lang)}</span>{page===key&&<span className="nav-selected"/>}</button>)}</nav>
+      <nav aria-label={t('nav',lang)}>{navItems.filter(([key])=>key!=='accounts'||canManage).map(([key,Icon,label])=><button key={key} className={'nav-link '+(page===key?'active':'')} onClick={()=>navigate(key)}><Icon size={19} strokeWidth={page===key?2.3:1.8}/><span>{t(label,lang)}</span>{page===key&&<span className="nav-selected"/>}</button>)}</nav>
       <div className="sidebar-spacer"/>
       <div className="sidebar-safety"><div className="safety-head"><ShieldCheck size={17}/>{t('mode',lang)}</div><p>{t('gatesOff',lang)}</p><span className="safety-code"><span className="led orange"/> {t('noHardware',lang)}</span></div>
-      <div className="sidebar-bottom"><span>FACILITY SYSTEMS <b> / 03</b></span><span>v0.6</span></div>
+      <div className="sidebar-bottom"><span>FACILITY SYSTEMS <b> / 03</b></span><span>v0.7</span></div>
     </aside>
     <div className="main-shell">
       <header className="topbar"><div className="breadcrumbs"><button className="icon-button mobile-menu" onClick={()=>setMobileNav(v=>!v)}><Menu size={20}/></button><span className="breadcrumb-parent">{t('site',lang)}</span><ChevronRight size={15}/><strong>{t(page,lang)}</strong></div>
-        <div className="header-actions"><span className="header-time"><Clock3 size={14}/>{lastUpdate?dateDisplay(lastUpdate.toISOString(),lang):'—'}</span><button className="head-button" title={t('refresh',lang)} onClick={load}><RefreshCw size={17}/></button><button className="lang-button" onClick={switchLang}><span>文/A</span>{lang==='en'?'繁體中文':'English'}</button>{!session.local_no_auth&&<button className="head-button" title={t('signOut',lang)} onClick={logout}><LogOut size={17}/></button>}</div>
+        <div className="header-actions"><Tag tone="muted">{session.username||'—'} · {t(session.role==='ADMIN'?'adminRole':session.role==='OPERATOR'?'operatorRole':'viewerRole',lang)}</Tag><span className="header-time"><Clock3 size={14}/>{lastUpdate?dateDisplay(lastUpdate.toISOString(),lang):'—'}</span><button className="head-button" title={t('refresh',lang)} onClick={load}><RefreshCw size={17}/></button><button className="lang-button" onClick={switchLang}><span>文/A</span>{lang==='en'?'繁體中文':'English'}</button>{!session.local_no_auth&&<button className="head-button" title={t('signOut',lang)} onClick={logout}><LogOut size={17}/></button>}</div>
       </header>
       <main className="content">
         {error&&<div className="error-banner"><CircleAlert size={17}/><span>{error}</span><button className="icon-button" onClick={()=>setError('')}><X size={16}/></button></div>}
-        <div className="page-title"><div><div className="overline"><span className="overline-bar"/>{t('facility',lang)}<span className="overline-separator">/</span>{t(page,lang).toUpperCase()}</div><h1>{page==='overview'?t('command',lang):t(page,lang)}</h1><p>{t(page==='overview'?'subtitle':page==='cameras'?'cameraDesc':page==='vehicles'?'vehicleDesc':page==='activity'?'activityDesc':'systemDesc',lang)}</p></div><div className="page-actions">{page==='vehicles'?<button className="button primary" onClick={()=>{setForm(initialVehicle);setModal({type:'vehicle'})}}><Plus size={17}/>{t('addVehicle',lang)}</button>:page==='cameras'?<button className="button primary" onClick={()=>{setCamForm(initialCamera);setModal({type:'camera'})}}><Plus size={17}/>{t('addCamera',lang)}</button>:<span className="mode-pill"><span className="led orange"/> {t('mode',lang)}</span>}</div></div>
+        <div className="page-title"><div><div className="overline"><span className="overline-bar"/>{t('facility',lang)}<span className="overline-separator">/</span>{t(page,lang).toUpperCase()}</div><h1>{page==='overview'?t('command',lang):t(page,lang)}</h1><p>{t(page==='overview'?'subtitle':page==='cameras'?'cameraDesc':page==='vehicles'?'vehicleDesc':page==='activity'?'activityDesc':page==='accounts'?'accountHelp':'systemDesc',lang)}</p></div><div className="page-actions">{page==='vehicles'&&canOperate?<button className="button primary" onClick={()=>{setForm(initialVehicle);setModal({type:'vehicle'})}}><Plus size={17}/>{t('addVehicle',lang)}</button>:page==='cameras'&&canManage?<button className="button primary" onClick={()=>{setCamForm(initialCamera);setModal({type:'camera'})}}><Plus size={17}/>{t('addCamera',lang)}</button>:<span className="mode-pill"><span className="led orange"/> {t('mode',lang)}</span>}</div></div>
         {page==='overview'&&<>
           <div className="hero-banner">
             <div className="hero-content"><div className="hero-kicker"><ShieldCheck size={15}/>{t('mode',lang)}</div><h2>{t('app',lang)}</h2><p>{t('gatesOff',lang)}</p><div className="hero-pills"><span><MonitorDot size={14}/>{t('local',lang)}</span><span><LockKeyhole size={14}/>{t('noHardware',lang)}</span></div></div>
@@ -310,17 +411,18 @@ export default function App(){
         </>}
         {page==='cameras'&&<>
           <div className="section-heading tight"><div><h2>{t('camerasConfigured',lang)}</h2><p>{cameras.length} {t('cameras',lang).toLowerCase()} · {liveCameras} {t('operational',lang).toLowerCase()}</p></div><Tag tone="warn" icon={Info}>{t('observe',lang)}</Tag></div>
-          {cameras.length?<div className="camera-grid">{cameras.map(camera=><CameraCard key={camera.id} camera={camera} tick={tick} lang={lang} onDelete={delCamera} onEdit={editCamera}/>)}</div>:<section className="panel"><Empty icon={Camera} title={t('noCameras',lang)} description={t('noCamerasDesc',lang)} action={<button className="button primary" onClick={()=>{setCamForm(initialCamera);setModal({type:'camera'})}}><Plus size={17}/>{t('addCamera',lang)}</button>}/></section>}
-          <section className="panel upload-panel"><div className="panel-header"><div><h2>{t('testImage',lang)}</h2><p>{t('testImageDesc',lang)}</p></div><Tag tone={overview.ocr_status==='OK'?'good':'warn'} icon={Activity}>{t(overview.ocr_status==='OK'?'ocrReady':overview.ocr_status==='ERROR'?'ocrFailed':overview.ocr_installed?'ocrNotTested':'notInstalled',lang)} OCR</Tag></div>
+          {cameras.length?<div className="camera-grid">{cameras.map(camera=><CameraCard key={camera.id} camera={camera} tick={tick} lang={lang} onDelete={delCamera} onEdit={editCamera} canManage={canManage}/>)}</div>:<section className="panel"><Empty icon={Camera} title={t('noCameras',lang)} description={t('noCamerasDesc',lang)} action={canManage?<button className="button primary" onClick={()=>{setCamForm(initialCamera);setModal({type:'camera'})}}><Plus size={17}/>{t('addCamera',lang)}</button>:null}/></section>}
+          {canOperate&&<section className="panel upload-panel"><div className="panel-header"><div><h2>{t('testImage',lang)}</h2><p>{t('testImageDesc',lang)}</p></div><Tag tone={overview.ocr_status==='OK'?'good':'warn'} icon={Activity}>{t(overview.ocr_status==='OK'?'ocrReady':overview.ocr_status==='ERROR'?'ocrFailed':overview.ocr_installed?'ocrNotTested':'notInstalled',lang)} OCR</Tag></div>
             <form onSubmit={tryImage} className="upload-form"><label className="upload-drop"><UploadCloud size={27}/><strong>{file?file.name:t('chooseImage',lang)}</strong><small>JPEG / PNG / WebP · 6 MB max</small><input type="file" accept="image/jpeg,image/png,image/webp" onChange={e=>setFile(e.target.files[0]||null)}/></label><label className="field"><span>{t('chooseSite',lang)}</span><select value={imageZone} onChange={e=>setImageZone(e.target.value)}><option value="B1">{t('b1',lang)}</option><option value="FRONT">{t('front',lang)}</option></select></label><button disabled={!file||busy} type="submit" className="button primary"><ScanLine size={17}/>{t('runOCR',lang)}</button></form>
             {ocrResult&&<div className="ocr-result"><strong>{t('matches',lang)}</strong>{ocrResult.matches.length?<div className="match-list">{ocrResult.matches.map(m=><div key={m.id}><span className="plate-chip">{m.plate}</span><Tag tone={m.decision==='AUTHORIZED'?'good':'bad'}>{t(m.decision==='AUTHORIZED'?'authorized':'unauthorized',lang)}</Tag><span>{Math.round(m.confidence*100)}%</span></div>)}</div>:<p>{t('noMatch',lang)}</p>}</div>}
-          </section>
+          </section>}
         </>}
         {page==='vehicles'&&<>
           <section className="panel table-panel"><div className="panel-header vehicle-toolbar"><div><h2>{t('vehicles',lang)}</h2><p>{data.vehicles.length} {t('vehicles',lang).toLowerCase()} · {authorized.length} {t('active',lang).toLowerCase()}</p></div><label className="search-field"><Search size={17}/><input aria-label={t('search',lang)} placeholder={t('search',lang)} value={search} onChange={e=>setSearch(e.target.value)}/></label></div>
-            {filteredVehicles.length?<div className="table-scroll"><table className="data-table vehicles-table"><thead><tr><th>{t('plate',lang)}</th><th>{t('name',lang)}</th><th>{t('zones',lang)}</th><th>{t('expiration',lang)}</th><th>{t('status',lang)}</th><th/></tr></thead><tbody>{filteredVehicles.map(v=><tr key={v.id}><td><span className="plate-chip">{v.plate}</span></td><td>{v.owner||'—'}</td><td>{zoneLabel(v.zones,lang)}</td><td className="nowrap">{v.expires_on||'—'}</td><td><Tag tone={v.active?'good':'muted'}>{t(v.active?'active':'inactive',lang)}</Tag></td><td><div className="table-actions"><button className="icon-button" title={t('edit',lang)} onClick={()=>{setForm({...v,expires_on:v.expires_on||''});setModal({type:'vehicle',id:v.id})}}><Pencil size={16}/></button><button className="icon-button danger-hover" title={t('remove',lang)} onClick={()=>delVehicle(v)}><Trash2 size={16}/></button></div></td></tr>)}</tbody></table></div>:<Empty icon={CarFront} title={t('noVehicles',lang)} description={t('noVehiclesDesc',lang)} action={<button className="button primary" onClick={()=>{setForm(initialVehicle);setModal({type:'vehicle'})}}><Plus size={17}/>{t('addVehicle',lang)}</button>}/>}</section>
+            {filteredVehicles.length?<div className="table-scroll"><table className="data-table vehicles-table"><thead><tr><th>{t('plate',lang)}</th><th>{t('name',lang)}</th><th>{t('zones',lang)}</th><th>{t('expiration',lang)}</th><th>{t('status',lang)}</th><th/></tr></thead><tbody>{filteredVehicles.map(v=><tr key={v.id}><td><span className="plate-chip">{v.plate}</span></td><td>{v.owner||'—'}</td><td>{zoneLabel(v.zones,lang)}</td><td className="nowrap">{v.expires_on||'—'}</td><td><Tag tone={v.active?'good':'muted'}>{t(v.active?'active':'inactive',lang)}</Tag></td><td>{canOperate&&<div className="table-actions"><button className="icon-button" title={t('edit',lang)} onClick={()=>{setForm({...v,expires_on:v.expires_on||''});setModal({type:'vehicle',id:v.id})}}><Pencil size={16}/></button><button className="icon-button danger-hover" title={t('remove',lang)} onClick={()=>delVehicle(v)}><Trash2 size={16}/></button></div>}</td></tr>)}</tbody></table></div>:<Empty icon={CarFront} title={t('noVehicles',lang)} description={t('noVehiclesDesc',lang)} action={canOperate?<button className="button primary" onClick={()=>{setForm(initialVehicle);setModal({type:'vehicle'})}}><Plus size={17}/>{t('addVehicle',lang)}</button>:null}/>}</section>
         </>}
-        {page==='activity'&&<section className="panel recent-panel"><div className="panel-header"><div><h2>{t('activity',lang)}</h2><p>{t('activityDesc',lang)} · {events.length}</p></div><button className="button secondary small" onClick={load}><RefreshCw size={15}/>{t('refresh',lang)}</button></div><EventTable events={events} lang={lang}/></section>}
+        {page==='activity'&&<HistoryPanel lang={lang} canExport={canOperate}/>}
+        {page==='accounts'&&canManage&&<AccountsPanel lang={lang} session={session}/>} 
         {page==='system'&&<>
           <div className="system-grid"><section className="panel system-card"><span className="system-icon tone-blue"><Server size={22}/></span><h3>{t('systemReady',lang)}</h3><Tag tone="good" icon={CheckCircle2}>{t('operational',lang)}</Tag><p>{t('local',lang)} · FastAPI</p></section>
             <section className="panel system-card"><span className="system-icon tone-purple"><ScanLine size={22}/></span><h3>{t('ocrStatus',lang)}</h3><Tag tone={overview.ocr_status==='OK'?'good':'warn'} icon={overview.ocr_status==='OK'?CheckCircle2:CircleAlert}>{t(overview.ocr_status==='OK'?'ocrReady':overview.ocr_status==='ERROR'?'ocrFailed':overview.ocr_installed?'ocrNotTested':'notInstalled',lang)}</Tag><p>RapidOCR / ONNX Runtime</p></section>
@@ -332,7 +434,7 @@ export default function App(){
           <div className="system-warning"><Info size={19}/><div><strong>{t('safeDesign',lang)}</strong><p>{t('safeDesc',lang)}</p></div></div>
         </>}
       </main>
-      <footer><span>© SANDER ELECTRONIC · FACILITY ENGINEERING</span><span>{t('noPrivate',lang)} · v0.6</span></footer>
+      <footer><span>© SANDER ELECTRONIC · FACILITY ENGINEERING</span><span>{t('noPrivate',lang)} · v0.7</span></footer>
     </div>
     {modal?.type==='vehicle'&&<Dialog onClose={()=>setModal(null)} title={t(modal.id?'edit':'addVehicle',lang)} desc={t('vehicleDesc',lang)}>
       <form className="modal-form" onSubmit={submitVehicle}>
