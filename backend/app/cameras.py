@@ -1,6 +1,7 @@
 """Background workers for user-configured USB and IP cameras."""
 from __future__ import annotations
 
+import logging
 import threading
 import time
 from dataclasses import dataclass, field
@@ -10,6 +11,7 @@ import cv2
 
 from .recognition import RecognitionUnavailable, Recognizer
 from .tracking import ObservationTracker
+from .devices.camera_source import open_camera
 
 
 def crop_recognition_region(frame, camera: dict):
@@ -47,6 +49,19 @@ class CameraWorker:
     reconnect_count: int = 0
     last_error_code: str | None = None
     _thread: threading.Thread | None = None
+    _last_logged_state: tuple | None = None
+    last_analysis_monotonic: float | None = None
+    started_monotonic: float = field(default_factory=time.monotonic)
+    reconnect_delay: float = 3.0
+
+    def set_state(self, status: str, code: str | None = None):
+        self.status, self.last_error_code = status, code
+        state = (status, code)
+        if state != self._last_logged_state:
+            log = logging.getLogger('sander-lpr.camera')
+            level = logging.WARNING if code else logging.INFO
+            log.log(level, 'camera_id=%s state=%s code=%s', self.camera['id'], status, code or '-')
+            self._last_logged_state = state
 
     def start(self):
         self._thread = threading.Thread(target=self.run, daemon=True, name=f"lpr-camera-{self.camera['id']}")
@@ -69,25 +84,18 @@ class CameraWorker:
         while not self.stop_event.is_set():
             tracker.reset()
             self.status = "CONNECTING"
+            self.last_analysis_monotonic = None
             self.last_frame = None
             self.last_frame_monotonic = None
             try:
-                if isinstance(source, str):
-                    cap = cv2.VideoCapture(source, cv2.CAP_FFMPEG, [
-                        cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, 5000,
-                        cv2.CAP_PROP_READ_TIMEOUT_MSEC, 5000,
-                    ])
-                else:
-                    cap = cv2.VideoCapture(source)
+                cap = open_camera(source)
             except Exception:
-                self.status = "OFFLINE"
-                self.last_error_code = "OPEN_FAILED"
+                self.set_state("OFFLINE", "OPEN_FAILED")
                 self.reconnect_count += 1
                 self.stop_event.wait(5)
                 continue
             if not cap.isOpened():
-                self.status = "OFFLINE"
-                self.last_error_code = "OPEN_FAILED"
+                self.set_state("OFFLINE", "OPEN_FAILED")
                 self.reconnect_count += 1
                 cap.release()
                 self.stop_event.wait(5)
@@ -97,9 +105,8 @@ class CameraWorker:
             try:
                 while not self.stop_event.is_set():
                     ok, frame = cap.read()
-                    if not ok or frame is None:
-                        self.status = "RECONNECTING"
-                        self.last_error_code = "READ_FAILED"
+                    if not ok or frame is None or getattr(frame,"size",0)==0:
+                        self.set_state("RECONNECTING", "READ_FAILED")
                         self.reconnect_count += 1
                         break
                     self.last_seen = datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -121,18 +128,16 @@ class CameraWorker:
                     try:
                         region = crop_recognition_region(frame, self.camera)
                         matches = self.recognizer.recognize(region)
+                        self.last_analysis_monotonic = time.monotonic()
                     except RecognitionUnavailable:
                         tracker.reset()
-                        self.status = "VIDEO_ONLY"
-                        self.last_error_code = "OCR_UNAVAILABLE"
+                        self.set_state("VIDEO_ONLY", "OCR_UNAVAILABLE")
                         continue
                     except Exception:
                         tracker.reset()
-                        self.status = "OCR_ERROR"
-                        self.last_error_code = "OCR_INFERENCE_FAILED"
+                        self.set_state("OCR_ERROR", "OCR_INFERENCE_FAILED")
                         continue
-                    self.status = "LIVE"
-                    self.last_error_code = None
+                    self.set_state("LIVE")
                     if self.stop_event.is_set():
                         break
                     for match in tracker.observe(matches, time.monotonic()):
@@ -141,18 +146,16 @@ class CameraWorker:
                         try:
                             self.on_match(match.plate, self.camera["zone"], self.camera.get("direction", "UNSPECIFIED"), self.camera["id"], match.confidence)
                         except Exception:
-                            self.status = "EVENT_ERROR"
-                            self.last_error_code = "EVENT_WRITE_FAILED"
+                            self.set_state("EVENT_ERROR", "EVENT_WRITE_FAILED")
                             continue
                         tracker.mark_logged(match.plate, time.monotonic())
             except Exception:
-                self.status = "RECONNECTING"
-                self.last_error_code = "CAPTURE_FAILED"
+                self.set_state("RECONNECTING", "CAPTURE_FAILED")
                 self.reconnect_count += 1
             finally:
                 cap.release()
-            self.stop_event.wait(3)
-        self.status = "STOPPED"
+            self.stop_event.wait(self.reconnect_delay)
+        self.set_state("STOPPED")
 
 
 class CameraManager:
@@ -185,15 +188,22 @@ class CameraManager:
                 worker.stop()
             self.workers.clear()
 
+    def worker_ids(self) -> list[int]:
+        with self._lock:
+            return list(self.workers)
+
     def info(self, camera_id: int) -> dict:
         worker = self.workers.get(camera_id)
         if not worker:
             return {"status": "DISABLED", "last_seen": None,
                     "frame_age_seconds": None, "frame_width": None,
                     "frame_height": None, "frames_received": 0,
-                    "reconnect_count": 0, "last_error_code": None}
+                    "reconnect_count": 0, "last_error_code": None,
+                    "analysis_age_seconds": None, "worker_age_seconds": None}
         age = (time.monotonic() - worker.last_frame_monotonic
                if worker.last_frame_monotonic is not None else None)
+        analysis_age = (time.monotonic() - worker.last_analysis_monotonic
+                        if worker.last_analysis_monotonic is not None else None)
         status = worker.status
         if worker.stop_event.is_set():
             status = "STOPPING" if worker._thread and worker._thread.is_alive() else "STOPPED"
@@ -208,6 +218,8 @@ class CameraManager:
             "frames_received": worker.frames_received,
             "reconnect_count": worker.reconnect_count,
             "last_error_code": worker.last_error_code,
+            "analysis_age_seconds": round(analysis_age,1) if analysis_age is not None else None,
+            "worker_age_seconds": round(time.monotonic()-worker.started_monotonic,1),
         }
 
     def jpeg(self, camera_id: int) -> bytes | None:

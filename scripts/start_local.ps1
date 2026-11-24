@@ -3,6 +3,7 @@
 $ErrorActionPreference = "Stop"
 $ProjectRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 Set-Location -LiteralPath $ProjectRoot
+if ((Get-Service -Name LPR-API -ErrorAction SilentlyContinue) -or (Get-Service -Name LPR-Frontend -ErrorAction SilentlyContinue)) { throw "LPR Windows services installed; use IT service controls instead." }
 Write-Host "[Sander LPR] Project: $ProjectRoot" -ForegroundColor Cyan
 
 $Python = Join-Path $ProjectRoot ".venv\Scripts\python.exe"
@@ -29,11 +30,15 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "Frontend build failed." }
 } finally { Pop-Location }
 
-Write-Host "[Sander LPR] API: http://127.0.0.1:8000" -ForegroundColor Green
-Write-Host "[Sander LPR] Dashboard: http://127.0.0.1:5173" -ForegroundColor Green
-$ApiProcess = Start-Process -FilePath $Python -ArgumentList @(
-    "-m", "uvicorn", "backend.app.api.main:app", "--host", "127.0.0.1", "--port", "8000"
-) -PassThru -NoNewWindow
+$Check = & $Python -m scripts.check_deployment
+if ($LASTEXITCODE -ne 0) { throw "Preflight failed: $Check" }
+$Settings = $Check | ConvertFrom-Json
+foreach ($Port in @($Settings.api_port,$Settings.web_port)) {
+    if (Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue) { throw "Port $Port in use; no process stopped." }
+}
+Write-Host "[Sander LPR] API: http://127.0.0.1:$($Settings.api_port)" -ForegroundColor Green
+Write-Host "[Sander LPR] Dashboard: http://127.0.0.1:$($Settings.web_port)" -ForegroundColor Green
+$ApiProcess = Start-Process -FilePath $Python -ArgumentList @("-m", "scripts.start_api") -PassThru -NoNewWindow
 try {
     & $Python -m scripts.serve_frontend
 } finally {
