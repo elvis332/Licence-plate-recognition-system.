@@ -39,6 +39,8 @@ jobs:
           node-version: "22"
       - name: Install frontend dependencies
         run: npm install --no-audit --no-fund
+      - name: Test frontend HTTP lifecycle
+        run: node --test ../tests/frontend_api.test.mjs
       - name: Build frontend
         run: npm run build
       - name: Verify compiled UI

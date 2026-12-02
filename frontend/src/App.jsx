@@ -44,11 +44,13 @@ export default function App(){
   const [ocrResult,setOcrResult]=useState(null)
   const csrf=session?.csrf||''
   const refreshRef=useRef(null)
+  const currentSession=useRef(session)
+  currentSession.current=session
   const invalidateRefresh=useCallback(()=>{refreshRef.current?.abort();refreshRef.current=null},[])
   useEffect(()=>{document.documentElement.lang=lang==='zh'?'zh-Hant':'en'},[lang])
   function switchLang(){const next=lang==='en'?'zh':'en';setLang(next);localStorage.setItem('sander-lpr-lang',next)}
   const load=useCallback(async()=>{
-    if(!session)return
+    if(!session||currentSession.current!==session)return
     // Latest refresh wins; a slow poll cannot overwrite a newer mutation or session.
     invalidateRefresh()
     const controller=new AbortController()
@@ -58,12 +60,12 @@ export default function App(){
       const [overview,vehicles,cameras,events,accessPoints]=await Promise.all([
         request('overview',opts),request('vehicles',opts),request('cameras',opts),request('events?limit=200',opts),request('access-points',opts)
       ])
-      if(controller.signal.aborted)return
+      if(controller.signal.aborted||currentSession.current!==session)return
       setData({overview,vehicles,cameras,events,accessPoints});setLastUpdate(new Date());setError('');setConnectionFailed(false)
     }catch(e){
-      if(controller.signal.aborted)return
+      if(controller.signal.aborted||currentSession.current!==session)return
       setError(e.message);setConnectionFailed(true)
-      if(e.status===401||e.status===403){setSession(null);setPage('overview');setData(emptyData());setLastUpdate(null);setModal(null);setOcrResult(null);setFile(null)}
+      if(e.status===401||e.status===403){setSession(null);setPage('overview');setData(emptyData());setLastUpdate(null);setModal(null);setOcrResult(null);setFile(null);setForm(initialVehicle);setCamForm(initialCamera)}
     }finally{
       if(refreshRef.current===controller)refreshRef.current=null
     }
@@ -129,7 +131,7 @@ export default function App(){
     try{setSession(await request('login',{method:'POST',body:{username,password}}));setPassword('')}
     catch(e){setLoginError(e.message)}finally{setBusy(false)}
   }
-  const logout=async()=>{invalidateRefresh();setSession(null);setPage('overview');setData(emptyData());setLastUpdate(null);setModal(null);setOcrResult(null);setFile(null);setForm(initialVehicle);setCamForm(initialCamera);try{await request('logout',{method:'POST',csrf})}catch{setLoginError(t('logoutUnconfirmed',lang))}}
+  const logout=async()=>{currentSession.current=null;invalidateRefresh();setSession(null);setPage('overview');setData(emptyData());setLastUpdate(null);setModal(null);setOcrResult(null);setFile(null);setForm(initialVehicle);setCamForm(initialCamera);try{await request('logout',{method:'POST',csrf})}catch{setLoginError(t('logoutUnconfirmed',lang))}}
   const navigate=target=>{setPage(target);setMobileNav(false)}
   if(checkingSession||(!session&&connectionFailed))return <div className="auth-screen"><div className="auth-card"><Brand lang={lang}/><h1>{t(checkingSession?'checking':'dataUnavailable',lang)}</h1>{loginError&&<p className="field-error">{loginError}</p>}{!checkingSession&&<button className="button primary full" onClick={checkSession}>{t('tryAgain',lang)}</button>}</div></div>
   if(!session)return <div className="auth-screen"><div className="auth-card"><Brand lang={lang}/><div className="auth-hero"><ShieldCheck size={27}/></div><h1>{t('signIn',lang)}</h1><p>{t('app',lang)}</p><form onSubmit={login}><label>{t('username',lang)}<input required autoComplete="username" value={username} onChange={e=>setUsername(e.target.value)}/></label><label>{t('password',lang)}<input type="password" autoFocus required value={password} onChange={e=>setPassword(e.target.value)}/></label><button type="submit" disabled={busy} className="button primary full">{t('signInBtn',lang)} <ArrowRight size={17}/></button>{loginError&&<p className="field-error">{loginError}</p>}</form></div></div>

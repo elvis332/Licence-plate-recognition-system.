@@ -108,3 +108,5 @@ Local passwordless HTTP rejects unexpected Host authorities, the bundled web ser
 
 ## Engineering references and simplicity policy
 See [AGENTS.md](AGENTS.md), [docs/RESOURCES.md](docs/RESOURCES.md), [docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md) and [docs/COMMUNICATION_DECISION.md](docs/COMMUNICATION_DECISION.md). Agent skills are development guidance only; no agent tools or MQTT broker are required on the target. The current UI uses bounded HTTP calls and the existing Python/OpenCV/SQLite stack.
+
+Development verification: Node's built-in test runner covers API timeout, cancellation, response errors and CSRF preservation; existing Python tests and Chromium remain mandatory. No new runtime dependencies.

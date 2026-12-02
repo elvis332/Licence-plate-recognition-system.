@@ -10,7 +10,7 @@ def test_release_allowlist_excludes_runtime_data():
                  "frontend/public/sander-logo.png","_offline/build-venv/a.py","services/LPR-API.exe",
                  "logs/service.txt","../README.md","docs/private.sqlite3"]:
         assert not allowed_source(name),name
-    for name in ["backend/app/api/main.py","frontend/src/pages/SystemPage.jsx","docs/VALEN_HANDOVER.md",
+    for name in ["AGENTS.md","tests/frontend_api.test.mjs","backend/app/api/main.py","frontend/src/pages/SystemPage.jsx","docs/VALEN_HANDOVER.md",
                  ".env.example","VERSION","_offline/install.ps1"]:
         assert allowed_source(name),name
 

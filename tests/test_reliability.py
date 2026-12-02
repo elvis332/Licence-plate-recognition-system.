@@ -75,6 +75,8 @@ def test_benchmark_counts_positive_negative_and_errors(tmp_path):
             return []
     result=evaluate(manifest,Fake())
     assert result["overall"]["cases"]==3
+    assert result["overall"]["p95_latency_ms"] >= 0
+    assert result["conditions"]["night"]["p95_latency_ms"] >= 0
     assert result["overall"]["precision"]==.5
     assert result["overall"]["recall"]==.5
     assert result["overall"]["errors"]==1
