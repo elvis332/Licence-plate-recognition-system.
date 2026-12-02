@@ -10,7 +10,7 @@ from pathlib import Path
 import sqlite3
 import tempfile
 
-REQUIRED=("vehicles","cameras","events","users","audit_log")
+REQUIRED=("vehicles","cameras","events","users","audit_log","gate_policies","gate_privileges")
 
 def verify_backup(source:Path):
     source=source.resolve()

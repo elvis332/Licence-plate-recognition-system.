@@ -96,6 +96,16 @@ for name,role in [('testadmin','ADMIN'),('testoperator','OPERATOR'),('testviewer
                         expect(page.get_by_text("testviewer",exact=True)).to_be_visible()
                     else:
                         expect(accounts).to_have_count(0)
+                    gate=nav.get_by_role("button",name="Gate policy · simulation",exact=True)
+                    if role=="admin":
+                        gate.click()
+                        expect(page.get_by_role("heading",name="Gate policy · simulation",exact=True)).to_be_visible()
+                        expect(page.get_by_label("Equipment arrangement (hypothetical)",exact=True)).to_be_visible()
+                        page.get_by_label("Equipment arrangement (hypothetical)",exact=True).select_option("MAIN_OUTSIDE")
+                        page.get_by_role("button",name="Save simulation policy",exact=True).click()
+                        expect(page.get_by_text("Simulation settings saved",exact=True)).to_be_visible()
+                    else:
+                        expect(gate).to_have_count(0)
                     page.get_by_role("button",name="繁體中文").click()
                     expect(page.locator("html")).to_have_attribute("lang","zh-Hant")
                     expect(page.get_by_role("navigation",name="導覽").get_by_role("button",name="總覽",exact=True)).to_be_visible()
