@@ -105,3 +105,6 @@ System Health separates fresh video from successful OCR inference and displays c
 
 ## v0.11 — security and review candidate
 Local passwordless HTTP rejects unexpected Host authorities, the bundled web service binds only to loopback, and forwarded headers are stripped at the proxy. Static responses receive security headers. Browser tests use translated navigation labels and verify sign-out. See docs/RELEASE_ACCEPTANCE.md for remaining handover and commissioning requirements.
+
+## Engineering references and simplicity policy
+See [AGENTS.md](AGENTS.md), [docs/RESOURCES.md](docs/RESOURCES.md), [docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md) and [docs/COMMUNICATION_DECISION.md](docs/COMMUNICATION_DECISION.md). Agent skills are development guidance only; no agent tools or MQTT broker are required on the target. The current UI uses bounded HTTP calls and the existing Python/OpenCV/SQLite stack.

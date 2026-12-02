@@ -1,0 +1,8 @@
+# Sander LPR engineering instructions
+Scope: this repository; standalone observation-only software. Valen reviews deployment.
+- Keep the working Python/FastAPI/SQLite and React/Vite architecture. No broker, service, framework, model or dependency merely because an external skill recommends it. Explain measurable need and maintenance cost before proposing additions.
+- Read docs/RESOURCES.md, docs/COMMUNICATION_DECISION.md and docs/DESIGN_SYSTEM.md. Review exact upstream skill source and license before using it. Do not execute remote setup scripts or send project data to third parties. No third-party skills in the production runtime.
+- For a behavioral change, identify failing behavior, write a focused regression test, verify failure, make the smallest fix, then verify. When CI evidence is unavailable report that explicitly. Do not blindly rerun unavailable jobs or claim green from another commit.
+- Retain independent Python modules, API route boundaries, same-origin requests, bilingual strings, existing role checks and no controller output. Plate recognition and visual position are observations only.
+- Before review: run Python tests, frontend build, actual browser smoke tests and release manifest verification. Record exact SHA and results. Keep feature branches separate until Valen reviews. Never deploy or merge without approval.
+- Real-world accuracy and performance: compare on same consented Taiwan samples, report precision/recall/false positives/latency by condition, document hardware and model versions. No unmeasured accuracy claims. No operational images or credentials in Git/CI.

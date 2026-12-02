@@ -1,4 +1,4 @@
-import React, {useState,useEffect} from 'react'
+import React, {useState,useEffect,useRef} from 'react'
 import { X } from 'lucide-react'
 import {t} from '../i18n.js'
 export function Brand({compact=false,lang}){
@@ -21,14 +21,29 @@ export function Stat({icon:Icon,label,value,detail,tone='blue'}){
     <div className="stat-footer">{detail}</div>
   </article>
 }
-export function Dialog({title,onClose,children,desc}){
+export function Dialog({title,onClose,children,desc,lang='en'}){
+  const panel=useRef(null)
+  const closeRef=useRef(onClose)
+  closeRef.current=onClose
   useEffect(()=>{
-    function esc(e){if(e.key==='Escape')onClose()}
-    document.addEventListener('keydown',esc)
-    return()=>document.removeEventListener('keydown',esc)
-  },[onClose])
-  return <div className="modal-shade" onMouseDown={e=>{if(e.target===e.currentTarget)onClose()}}><section className="modal" role="dialog" aria-modal="true" aria-label={title}>
-    <header className="modal-heading"><div><h2>{title}</h2>{desc&&<p>{desc}</p>}</div><button className="icon-button" onClick={onClose} aria-label="Close"><X size={20}/></button></header>
+    const previous=document.activeElement
+    const element=panel.current
+    const focusable=()=>[...element.querySelectorAll('button:not(:disabled),input:not(:disabled):not([type=hidden]),select:not(:disabled),textarea:not(:disabled),a[href],[tabindex="0"]')].filter(node=>node.getClientRects().length)
+    ;(focusable().find(node=>node.matches('input,select,textarea'))||focusable()[0]||element).focus()
+    function keydown(e){
+      if(e.key==='Escape'){e.preventDefault();closeRef.current();return}
+      if(e.key!=='Tab')return
+      const items=focusable()
+      if(!items.length){e.preventDefault();element.focus();return}
+      const first=items[0],last=items[items.length-1],active=document.activeElement
+      if(e.shiftKey&&(active===first||!element.contains(active))){e.preventDefault();last.focus()}
+      else if(!e.shiftKey&&(active===last||!element.contains(active))){e.preventDefault();first.focus()}
+    }
+    document.addEventListener('keydown',keydown)
+    return()=>{document.removeEventListener('keydown',keydown);if(previous?.isConnected)previous.focus()}
+  },[])
+  return <div className="modal-shade" onMouseDown={e=>{if(e.target===e.currentTarget)onClose()}}><section ref={panel} tabIndex={-1} className="modal" role="dialog" aria-modal="true" aria-label={title}>
+    <header className="modal-heading"><div><h2>{title}</h2>{desc&&<p>{desc}</p>}</div><button className="icon-button" onClick={onClose} aria-label={t('closeDialog',lang)}><X size={20}/></button></header>
     {children}
   </section></div>
 }

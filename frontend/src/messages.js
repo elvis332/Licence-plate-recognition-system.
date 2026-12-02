@@ -1,4 +1,8 @@
 export const MESSAGES = {
+  skipContent:['Skip to main content','跳至主要內容'],
+  closeDialog:['Close dialog','關閉對話框'],
+  dismissError:['Dismiss error','關閉錯誤訊息'],
+  logoutUnconfirmed:['Local view cleared; server sign-out could not be confirmed.','本機畫面已清除，但無法確認伺服器登出。'],
   dataUnavailable:['Connection unavailable / not yet verified','連線異常／尚未驗證'],
   cameraAlerts:['Camera health alerts','攝影機狀態警示'],
   recognitionReady:['Recognition responding','辨識正常'],

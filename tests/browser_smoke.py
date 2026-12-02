@@ -66,6 +66,7 @@ for name,role in [('testadmin','ADMIN'),('testoperator','OPERATOR'),('testviewer
                     page.get_by_label("Administrator password",exact=True).fill(PASSWORD)
                     page.get_by_role("button",name="Sign in",exact=True).click()
                     expect(page.get_by_role("heading",name="Access Control Center",exact=True)).to_be_visible()
+                    expect(page.locator("html")).to_have_attribute("lang","en")
                     nav=page.get_by_role("navigation",name="Navigation")
                     for title in ("Cameras","Authorized Vehicles","Access Events","System Health","Overview"):
                         nav.get_by_role("button",name=title,exact=True).click()
@@ -80,6 +81,13 @@ for name,role in [('testadmin','ADMIN'),('testoperator','OPERATOR'),('testviewer
                                 expect(button).to_have_count(0)
                             else:
                                 expect(button.first).to_be_visible()
+                                button.first.click()
+                                dialog=page.get_by_role("dialog")
+                                expect(dialog).to_be_visible()
+                                expect(dialog.get_by_label("License plate",exact=False)).to_be_focused()
+                                page.keyboard.press("Escape")
+                                expect(dialog).to_have_count(0)
+                                expect(button.first).to_be_focused()
                         if title=="Access Events":
                             expect(page.get_by_role("button",name="Export Excel",exact=True)).to_have_count(0 if role=="viewer" else 1)
                     accounts=nav.get_by_role("button",name="Accounts & audit",exact=True)
@@ -89,6 +97,7 @@ for name,role in [('testadmin','ADMIN'),('testoperator','OPERATOR'),('testviewer
                     else:
                         expect(accounts).to_have_count(0)
                     page.get_by_role("button",name="繁體中文").click()
+                    expect(page.locator("html")).to_have_attribute("lang","zh-Hant")
                     expect(page.get_by_role("navigation",name="導覽").get_by_role("button",name="總覽",exact=True)).to_be_visible()
                     page.get_by_role("button",name="登出",exact=True).click()
                     expect(page.get_by_role("button",name="登入",exact=True)).to_be_visible()

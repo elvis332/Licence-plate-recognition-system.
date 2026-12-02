@@ -4,6 +4,7 @@ import argparse
 import csv
 import json
 import time
+import math
 from pathlib import Path
 import cv2
 import numpy as np
@@ -47,7 +48,9 @@ def evaluate(manifest: Path, recognizer=None):
     def aggregate(rows):
         tp, fp, fn = (sum(x[k] for x in rows) for k in ("tp","fp","fn"))
         negatives = [x for x in rows if not x["positive"]]
-        return {"cases": len(rows), "positive_cases": sum(x["positive"] for x in rows),
+        latencies=sorted(x["latency_ms"] for x in rows)
+        return {"p95_latency_ms":latencies[max(0,math.ceil(.95*len(latencies))-1)],
+            "cases": len(rows), "positive_cases": sum(x["positive"] for x in rows),
             "negative_cases": len(negatives), "exact_case_rate": sum(x["exact"] for x in rows)/len(rows),
             "precision": tp/(tp+fp) if tp+fp else None,
             "recall": tp/(tp+fn) if tp+fn else None,

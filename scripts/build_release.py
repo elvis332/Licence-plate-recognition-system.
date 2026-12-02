@@ -9,7 +9,7 @@ import zipfile
 from pathlib import Path, PurePosixPath
 
 ROOT=Path(__file__).resolve().parents[1]
-TOP={"README.md","LICENSE","requirements.txt","requirements-ocr.txt","pytest.ini",".env.example",".gitignore","VERSION"}
+TOP={"AGENTS.md","README.md","LICENSE","requirements.txt","requirements-ocr.txt","pytest.ini",".env.example",".gitignore","VERSION"}
 PREFIXES=("backend/","frontend/src/","scripts/","docs/","tests/",".github/workflows/")
 FRONTEND={"frontend/index.html","frontend/package.json","frontend/package-lock.json","frontend/vite.config.js","frontend/public/.gitkeep"}
 OFFLINE={"_offline/install.ps1","_offline/README.txt"}

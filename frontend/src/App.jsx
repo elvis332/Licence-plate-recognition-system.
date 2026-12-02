@@ -1,4 +1,4 @@
-import React,{useCallback,useEffect,useMemo,useState} from 'react'
+import React,{useCallback,useEffect,useMemo,useRef,useState} from 'react'
 import { ArrowRight, Building2, Camera, Check, ChevronDown, ChevronRight, CircleAlert, Clock3, History, LayoutDashboard, LogOut, Menu, Plus, RefreshCw, Settings2, ShieldCheck, X, CarFront, KeyRound } from 'lucide-react'
 import { t, dateDisplay } from './i18n.js'
 import { request } from './api.js'
@@ -17,6 +17,7 @@ const navItems = [
   ['system',Settings2,'system'],
   ['accounts',KeyRound,'accounts'],
 ]
+const emptyData=()=>({overview:{},vehicles:[],cameras:[],events:[],accessPoints:[]})
 const initialVehicle={plate:'',owner:'',zones:'BOTH',active:true,expires_on:''}
 const initialCamera={name:'',zone:'B1',direction:'UNSPECIFIED',source:'',enabled:true,roi_left:0,roi_top:0,roi_width:100,roi_height:100}
 export default function App(){
@@ -29,7 +30,7 @@ export default function App(){
   const [password,setPassword]=useState('')
   const [username,setUsername]=useState('admin')
   const [loginError,setLoginError]=useState('')
-  const [data,setData]=useState({overview:{},vehicles:[],cameras:[],events:[],accessPoints:[]})
+  const [data,setData]=useState(emptyData)
   const [lastUpdate,setLastUpdate]=useState(null)
   const [error,setError]=useState('')
   const [modal,setModal]=useState(null)
@@ -42,16 +43,31 @@ export default function App(){
   const [file,setFile]=useState(null)
   const [ocrResult,setOcrResult]=useState(null)
   const csrf=session?.csrf||''
+  const refreshRef=useRef(null)
+  const invalidateRefresh=useCallback(()=>{refreshRef.current?.abort();refreshRef.current=null},[])
+  useEffect(()=>{document.documentElement.lang=lang==='zh'?'zh-Hant':'en'},[lang])
   function switchLang(){const next=lang==='en'?'zh':'en';setLang(next);localStorage.setItem('sander-lpr-lang',next)}
   const load=useCallback(async()=>{
     if(!session)return
+    // Latest refresh wins; a slow poll cannot overwrite a newer mutation or session.
+    invalidateRefresh()
+    const controller=new AbortController()
+    refreshRef.current=controller
+    const opts={signal:controller.signal}
     try{
       const [overview,vehicles,cameras,events,accessPoints]=await Promise.all([
-        request('overview'),request('vehicles'),request('cameras'),request('events?limit=200'),request('access-points')
+        request('overview',opts),request('vehicles',opts),request('cameras',opts),request('events?limit=200',opts),request('access-points',opts)
       ])
+      if(controller.signal.aborted)return
       setData({overview,vehicles,cameras,events,accessPoints});setLastUpdate(new Date());setError('');setConnectionFailed(false)
-    }catch(e){setError(e.message);setConnectionFailed(true);if(e.status===401||e.status===403){setSession(null);setPage('overview');setData({overview:{},vehicles:[],cameras:[],events:[],accessPoints:[]});setLastUpdate(null)}}
-  },[session])
+    }catch(e){
+      if(controller.signal.aborted)return
+      setError(e.message);setConnectionFailed(true)
+      if(e.status===401||e.status===403){setSession(null);setPage('overview');setData(emptyData());setLastUpdate(null);setModal(null);setOcrResult(null);setFile(null)}
+    }finally{
+      if(refreshRef.current===controller)refreshRef.current=null
+    }
+  },[session,invalidateRefresh])
   const checkSession=useCallback(()=>{
     setCheckingSession(true);setLoginError('')
     return request('me').then(s=>{setSession(s);setConnectionFailed(false)}).catch(e=>{
@@ -60,7 +76,7 @@ export default function App(){
     }).finally(()=>setCheckingSession(false))
   },[])
   useEffect(()=>{checkSession()},[checkSession])
-  useEffect(()=>{if(!session)return;load();const timer=setInterval(load,10000);return()=>clearInterval(timer)},[load,session])
+  useEffect(()=>{if(!session)return;load();const timer=setInterval(()=>{if(!refreshRef.current)load()},10000);return()=>{clearInterval(timer);invalidateRefresh()}},[load,session,invalidateRefresh])
   useEffect(()=>{if(!session)return;const timer=setInterval(()=>setTick(v=>v+1),3500);return()=>clearInterval(timer)},[session])
   const authorized=useMemo(()=>data.vehicles.filter(v=>v.active),[data.vehicles])
   const filteredVehicles=useMemo(()=>data.vehicles.filter(v=>[v.plate,v.owner].some(x=>String(x||'').toLowerCase().includes(search.toLowerCase()))),[data.vehicles,search])
@@ -113,7 +129,7 @@ export default function App(){
     try{setSession(await request('login',{method:'POST',body:{username,password}}));setPassword('')}
     catch(e){setLoginError(e.message)}finally{setBusy(false)}
   }
-  const logout=async()=>{try{await request('logout',{method:'POST',csrf})}catch{}setSession(null);setPage('overview')}
+  const logout=async()=>{invalidateRefresh();setSession(null);setPage('overview');setData(emptyData());setLastUpdate(null);setModal(null);setOcrResult(null);setFile(null);setForm(initialVehicle);setCamForm(initialCamera);try{await request('logout',{method:'POST',csrf})}catch{setLoginError(t('logoutUnconfirmed',lang))}}
   const navigate=target=>{setPage(target);setMobileNav(false)}
   if(checkingSession||(!session&&connectionFailed))return <div className="auth-screen"><div className="auth-card"><Brand lang={lang}/><h1>{t(checkingSession?'checking':'dataUnavailable',lang)}</h1>{loginError&&<p className="field-error">{loginError}</p>}{!checkingSession&&<button className="button primary full" onClick={checkSession}>{t('tryAgain',lang)}</button>}</div></div>
   if(!session)return <div className="auth-screen"><div className="auth-card"><Brand lang={lang}/><div className="auth-hero"><ShieldCheck size={27}/></div><h1>{t('signIn',lang)}</h1><p>{t('app',lang)}</p><form onSubmit={login}><label>{t('username',lang)}<input required autoComplete="username" value={username} onChange={e=>setUsername(e.target.value)}/></label><label>{t('password',lang)}<input type="password" autoFocus required value={password} onChange={e=>setPassword(e.target.value)}/></label><button type="submit" disabled={busy} className="button primary full">{t('signInBtn',lang)} <ArrowRight size={17}/></button>{loginError&&<p className="field-error">{loginError}</p>}</form></div></div>
@@ -121,22 +137,23 @@ export default function App(){
   const canManage=session.role==='ADMIN'
   const canOperate=canManage||session.role==='OPERATOR'
   return <div className="app">
+    <a href="#main-content" className="skip-link">{t('skipContent',lang)}</a>
     {mobileNav&&<div className="nav-backdrop" onClick={()=>setMobileNav(false)}/>}
     <aside className={'sidebar '+(mobileNav?'sidebar-open':'')}>
       <div className="sidebar-brand"><Brand lang={lang}/></div>
       <div className="sidebar-site"><span className="site-icon"><Building2 size={19}/></span><div><strong>{t('site',lang)}</strong><small>{t('siteDesc',lang)}</small></div><ChevronDown size={15}/></div>
       <p className="nav-label">{t('workspace',lang)}</p>
-      <nav aria-label={t('nav',lang)}>{navItems.filter(([key])=>key!=='accounts'||canManage).map(([key,Icon,label])=><button key={key} className={'nav-link '+(page===key?'active':'')} onClick={()=>navigate(key)}><Icon size={19} strokeWidth={page===key?2.3:1.8}/><span>{t(label,lang)}</span>{page===key&&<span className="nav-selected"/>}</button>)}</nav>
+      <nav aria-label={t('nav',lang)}>{navItems.filter(([key])=>key!=='accounts'||canManage).map(([key,Icon,label])=><button key={key} aria-current={page===key?'page':undefined} className={'nav-link '+(page===key?'active':'')} onClick={()=>navigate(key)}><Icon size={19} strokeWidth={page===key?2.3:1.8}/><span>{t(label,lang)}</span>{page===key&&<span className="nav-selected"/>}</button>)}</nav>
       <div className="sidebar-spacer"/>
       <div className="sidebar-safety"><div className="safety-head"><ShieldCheck size={17}/>{t('mode',lang)}</div><p>{t('gatesOff',lang)}</p><span className="safety-code"><span className="led orange"/> {t('noHardware',lang)}</span></div>
       <div className="sidebar-bottom"><span>FACILITY SYSTEMS <b> / 03</b></span><span>v0.11</span></div>
     </aside>
     <div className="main-shell">
-      <header className="topbar"><div className="breadcrumbs"><button className="icon-button mobile-menu" onClick={()=>setMobileNav(v=>!v)}><Menu size={20}/></button><span className="breadcrumb-parent">{t('site',lang)}</span><ChevronRight size={15}/><strong>{t(page,lang)}</strong></div>
+      <header className="topbar"><div className="breadcrumbs"><button className="icon-button mobile-menu" aria-label={t('nav',lang)} aria-expanded={mobileNav} onClick={()=>setMobileNav(v=>!v)}><Menu size={20}/></button><span className="breadcrumb-parent">{t('site',lang)}</span><ChevronRight size={15}/><strong>{t(page,lang)}</strong></div>
         <div className="header-actions"><Tag tone="muted">{session.username||'—'} · {t(session.role==='ADMIN'?'adminRole':session.role==='OPERATOR'?'operatorRole':'viewerRole',lang)}</Tag><span className="header-time"><Clock3 size={14}/>{lastUpdate?dateDisplay(lastUpdate.toISOString(),lang):'—'}</span><button className="head-button" title={t('refresh',lang)} onClick={load}><RefreshCw size={17}/></button><button className="lang-button" onClick={switchLang}><span>文/A</span>{lang==='en'?'繁體中文':'English'}</button>{!session.local_no_auth&&<button className="head-button" title={t('signOut',lang)} onClick={logout}><LogOut size={17}/></button>}</div>
       </header>
-      <main className="content">
-        {error&&<div className="error-banner"><CircleAlert size={17}/><span>{error}</span><button className="icon-button" onClick={()=>setError('')}><X size={16}/></button></div>}
+      <main className="content" id="main-content" tabIndex={-1}>
+        {error&&<div className="error-banner" role="alert"><CircleAlert size={17}/><span>{error}</span><button className="icon-button" aria-label={t('dismissError',lang)} onClick={()=>setError('')}><X size={16}/></button></div>}
         <div className="page-title"><div><div className="overline"><span className="overline-bar"/>{t('facility',lang)}<span className="overline-separator">/</span>{t(page,lang).toUpperCase()}</div><h1>{page==='overview'?t('command',lang):t(page,lang)}</h1><p>{t(page==='overview'?'subtitle':page==='cameras'?'cameraDesc':page==='vehicles'?'vehicleDesc':page==='activity'?'activityDesc':page==='accounts'?'accountHelp':'systemDesc',lang)}</p></div><div className="page-actions">{page==='vehicles'&&canOperate?<button className="button primary" onClick={()=>{setForm(initialVehicle);setModal({type:'vehicle'})}}><Plus size={17}/>{t('addVehicle',lang)}</button>:page==='cameras'&&canManage?<button className="button primary" onClick={()=>{setCamForm(initialCamera);setModal({type:'camera'})}}><Plus size={17}/>{t('addCamera',lang)}</button>:<span className="mode-pill"><span className="led orange"/> {t('mode',lang)}</span>}</div></div>
         {page==='overview'&&<OverviewPage lang={lang} overview={overview} cameras={cameras} liveCameras={liveCameras} events={events} navigate={navigate}/>}
         {page==='cameras'&&<CamerasPage lang={lang} cameras={cameras} liveCameras={liveCameras} tick={tick} delCamera={delCamera} editCamera={editCamera} canManage={canManage} canOperate={canOperate} addCamera={()=>{setCamForm(initialCamera);setModal({type:'camera'})}} overview={overview} tryImage={tryImage} file={file} setFile={setFile} imageZone={imageZone} setImageZone={setImageZone} busy={busy} ocrResult={ocrResult}/>}
@@ -147,7 +164,7 @@ export default function App(){
       </main>
       <footer><span>© SANDER ELECTRONIC · FACILITY ENGINEERING</span><span>{t('noPrivate',lang)} · v0.11</span></footer>
     </div>
-    {modal?.type==='vehicle'&&<Dialog onClose={()=>setModal(null)} title={t(modal.id?'edit':'addVehicle',lang)} desc={t('vehicleDesc',lang)}>
+    {modal?.type==='vehicle'&&<Dialog lang={lang} onClose={()=>setModal(null)} title={t(modal.id?'edit':'addVehicle',lang)} desc={t('vehicleDesc',lang)}>
       <form className="modal-form" onSubmit={submitVehicle}>
         <label className="field"><span>{t('plate',lang)} *</span><input required maxLength={16} value={form.plate} onChange={e=>setForm({...form,plate:e.target.value})} placeholder="ABC-1234"/></label>
         <label className="field"><span>{t('name',lang)}</span><input maxLength={120} value={form.owner} onChange={e=>setForm({...form,owner:e.target.value})}/></label>
@@ -156,7 +173,7 @@ export default function App(){
         <label className="check-field"><input type="checkbox" checked={form.active} onChange={e=>setForm({...form,active:e.target.checked})}/>{t('deactivate',lang)}</label>
         <div className="modal-actions"><button type="button" className="button secondary" onClick={()=>setModal(null)}>{t('cancel',lang)}</button><button type="submit" disabled={busy} className="button primary"><Check size={17}/>{t('save',lang)}</button></div>
       </form></Dialog>}
-    {modal?.type==='camera'&&<Dialog onClose={()=>setModal(null)} title={t(modal.id?'editCamera':'addCamera',lang)} desc={t('cameraDesc',lang)}>
+    {modal?.type==='camera'&&<Dialog lang={lang} onClose={()=>setModal(null)} title={t(modal.id?'editCamera':'addCamera',lang)} desc={t('cameraDesc',lang)}>
       <form onSubmit={submitCamera} className="modal-form">
         <label className="field"><span>{t('cameraName',lang)} *</span><input required maxLength={100} placeholder="B1 Entrance Camera" value={camForm.name} onChange={e=>setCamForm({...camForm,name:e.target.value})}/></label>
         <label className="field"><span>{t('chooseSite',lang)}</span><select value={camForm.zone} onChange={e=>setCamForm({...camForm,zone:e.target.value})}><option value="B1">{t('b1',lang)}</option><option value="FRONT">{t('front',lang)}</option></select></label>
