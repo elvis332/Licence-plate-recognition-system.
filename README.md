@@ -93,3 +93,23 @@ This allows a future camera replacement or new RTSP stream to be configured with
 ## v0.7 Administration and retained history
 
 The Access Events page provides server-side filters, pagination, Taiwan-local date ranges and Excel export (maximum 10,000 matching retained records). Reports distinguish CAMERA and TEST observations and do not claim actual vehicle passages. See docs/ADMINISTRATION.md for named account setup, permission boundaries and audit limitations.
+
+## v0.8 — IT handover candidate
+Review docs/VALEN_HANDOVER.md first. The UI now separates translation strings, API client, shared components and administration/history pages. Camera acquisition is isolated in backend/app/devices/camera_source.py. The existing localhost workflow remains available. Server deployment uses independent WinSW services, explicit preflight, and a Windows offline-build/install workflow. No actual Windows installation or offline OCR commissioning is implied. Review on a feature branch before any company deployment.
+
+## v0.9 — modular maintenance and reproducible handover candidate
+All main views now live in frontend/src/pages/. FastAPI routes are separated in backend/app/api/routes/; the entry point and API contract remain unchanged. Service diagnostics identify camera IDs and state/error codes. The versioned release builder packages reviewed tracked source and compiled UI with SHA-256 manifest, excluding runtime data. See docs/VALEN_HANDOVER.md and docs/RELEASE.md. Windows offline wheel preparation and physical tests remain separate acceptance steps.
+
+## v0.10 — operational readiness candidate
+System Health separates fresh video from successful OCR inference and displays current faults for enabled cameras. Missing workers, stale frames, stale inference and event write failures are visible; disabled cameras do not generate false alarms. This is a current status view, not persistent incident history or external notifications. See docs/OPERATIONS.md for simulated tests and backup recovery drill.
+
+## v0.11 — security and review candidate
+Local passwordless HTTP rejects unexpected Host authorities, the bundled web service binds only to loopback, and forwarded headers are stripped at the proxy. Static responses receive security headers. Browser tests use translated navigation labels and verify sign-out. See docs/RELEASE_ACCEPTANCE.md for remaining handover and commissioning requirements.
+
+## Engineering references and simplicity policy
+See [AGENTS.md](AGENTS.md), [docs/RESOURCES.md](docs/RESOURCES.md), [docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md) and [docs/COMMUNICATION_DECISION.md](docs/COMMUNICATION_DECISION.md). Agent skills are development guidance only; no agent tools or MQTT broker are required on the target. The current UI uses bounded HTTP calls and the existing Python/OpenCV/SQLite stack.
+
+Development verification: Node's built-in test runner covers API timeout, cancellation, response errors and CSRF preservation; existing Python tests and Chromium remain mandatory. No new runtime dependencies.
+
+## v0.12 consolidated review candidate
+Combines verified UI and maintainability improvements with administrator-only gate policy simulation and offline trajectory research. Read docs/MANAGEMENT_BRIEF.md and docs/IT_IMPLEMENTATION.md for requirements, approvals, testing, and limitations. No physical gate movement and no MQTT.

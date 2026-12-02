@@ -100,7 +100,7 @@ def test_camera_source_is_masked_and_disabled_cameras_do_not_open():
 def test_passwordless_mode_is_restricted_to_loopback(monkeypatch):
     monkeypatch.setenv("LPR_LOCAL_NO_AUTH", "true")
     # Starlette TestClient allows a custom socket peer for this security assertion.
-    with TestClient(app, client=("127.0.0.1", 12345), base_url="http://127.0.0.1") as client:
+    with TestClient(app, client=("127.0.0.1", 12345), base_url="http://127.0.0.1:8000") as client:
         response = client.get("/api/me")
         assert response.status_code == 200, response.text
         assert response.json()["local_no_auth"] is True
@@ -186,7 +186,7 @@ def test_old_database_migrates_without_losing_records(tmp_path, monkeypatch):
 
 def test_passwordless_pilot_rejects_cross_site_posts(monkeypatch):
     monkeypatch.setenv("LPR_LOCAL_NO_AUTH", "true")
-    with TestClient(app, client=("127.0.0.1", 12345), base_url="http://127.0.0.1") as client:
+    with TestClient(app, client=("127.0.0.1", 12345), base_url="http://127.0.0.1:8000") as client:
         payload = {"plate": "ABC1234", "zones": "B1"}
         assert client.post("/api/vehicles", json=payload,
                            headers={"origin": "https://evil.example"}).status_code == 403

@@ -84,6 +84,19 @@ def init_db() -> None:
                 action TEXT NOT NULL, target TEXT NOT NULL, status INTEGER NOT NULL,
                 occurred_at TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS gate_policies (
+                zone TEXT PRIMARY KEY CHECK(zone IN ('B1','FRONT')),
+                settings TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS gate_privileges (
+                vehicle_id INTEGER NOT NULL REFERENCES vehicles(id) ON DELETE CASCADE,
+                zone TEXT NOT NULL CHECK(zone IN ('B1','FRONT')),
+                plate_at_grant TEXT NOT NULL,
+                main_access INTEGER NOT NULL DEFAULT 0,
+                closure_review INTEGER NOT NULL DEFAULT 0,
+                expires_on TEXT,
+                PRIMARY KEY(vehicle_id,zone)
+            );
             CREATE INDEX IF NOT EXISTS audit_time ON audit_log(occurred_at DESC);
             CREATE INDEX IF NOT EXISTS events_time ON events(occurred_at DESC);
             CREATE INDEX IF NOT EXISTS events_plate_time ON events(plate, occurred_at DESC);
