@@ -34,41 +34,30 @@ def test_camera_health_distinguishes_video_recognition_and_missing_workers():
 
 
 def test_capture_reconnect_resets_confirmation(monkeypatch):
-    # First connection supplies only one observation. The second supplies two.
-    # No actual camera, physical controller, or real OCR model is used.
-    elapsed=[100.]
-    monkeypatch.setattr(capture,"time",SimpleNamespace(monotonic=lambda:elapsed[0]))
-    released=[]
+    clock=[100.]
+    monkeypatch.setattr(capture,"time",SimpleNamespace(monotonic=lambda:clock[0]))
     frame=np.zeros((80,120,3),dtype=np.uint8)
-    class FakeCapture:
-        def __init__(self,n):
-            self.n=n
-        def isOpened(self):return True
-        def read(self):
-            elapsed[0]+=3
-            if self.n:
-                self.n-=1
-                return True,frame
-            return False,None
-        def release(self):released.append(True)
-    streams=iter([FakeCapture(1),FakeCapture(2)])
-    monkeypatch.setattr(capture,"open_camera",lambda source:next(streams))
-    class Stop:
-        def __init__(self):self.stopped=False
-        def is_set(self):return self.stopped
-        def wait(self,seconds):
-            if len(released)>=2:self.stopped=True
     records=[]
-    recognizer=SimpleNamespace(recognize=lambda region:[PlateMatch("ABC1234",.95)])
+    calls=[0]
+    class Stop:
+        def is_set(self):return calls[0]>=3
+        def wait(self,seconds):
+            calls[0]+=1
+            clock[0]+=1
+            if calls[0]==1:
+                worker._invalidate("RECONNECTING","READ_FAILED")
+                worker.status="LIVE"
+            worker.last_frame_monotonic=clock[0]
+            worker._latest=(calls[0]+1,worker._generation,clock[0],frame)
     worker=capture.CameraWorker({"id":1,"source":"0","zone":"B1","enabled":1},
-                                recognizer,lambda *args:records.append(args))
+        SimpleNamespace(recognize=lambda f:[PlateMatch("ABC1234",.95)]),
+        lambda *args:records.append((calls[0],args)))
     worker.stop_event=Stop()
-    worker.run()
-    assert len(records)==1
-    assert records[0][0]=="ABC1234"
-    assert len(released)==2
-    assert worker.reconnect_count==2
-    assert worker.status=="STOPPED"
+    worker._latest=(1,0,clock[0],frame)
+    worker.last_frame_monotonic=clock[0]
+    worker._analyze()
+    assert len(records)==1 and records[0][0]==2
+    assert worker.reconnect_count==1
 
 
 def test_isolated_backup_recovery_does_not_change_source(tmp_path,monkeypatch):

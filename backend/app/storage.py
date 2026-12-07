@@ -145,11 +145,9 @@ def normalize_record(row: dict) -> dict:
     return row
 
 
-def decision(plate: str, zone: str) -> str:
-    """Eligibility only: this NEVER opens a gate."""
+def _decision_from_record(record, zone: str) -> str:
     # Factory timezone is UTC+08:00. Windows Python need not have tzdata installed.
     today = datetime.now(timezone(timedelta(hours=8))).date().isoformat()
-    record = one("SELECT * FROM vehicles WHERE plate=?", (plate,))
     if not record or not record["active"]:
         return "DENIED"
     if record["zones"] not in ("BOTH", zone):
@@ -159,18 +157,28 @@ def decision(plate: str, zone: str) -> str:
     return "AUTHORIZED"
 
 
+def decision(plate: str, zone: str) -> str:
+    """Eligibility only: this NEVER opens a gate."""
+    return _decision_from_record(one("SELECT * FROM vehicles WHERE plate=?", (plate,)), zone)
+
+
 def log_event(plate: str, zone: str, confidence: float,
               camera_id: int | None = None, source_kind: str = "CAMERA",
               direction: str = "UNSPECIFIED") -> dict:
     if direction not in ("ENTRY", "EXIT", "UNSPECIFIED"):
         raise ValueError("Invalid camera direction")
-    result = decision(plate, zone)
-    event_id = execute(
-        """INSERT INTO events(plate,camera_id,zone,direction,decision,confidence,source_kind,occurred_at)
-           VALUES(?,?,?,?,?,?,?,?)""",
-        (plate, camera_id, zone, direction, result, round(float(confidence), 4), source_kind, utcnow()),
-    )
-    return one("SELECT * FROM events WHERE id=?", (event_id,))
+    # One short transaction: a current allowlist read and audit insert are consistent.
+    with db() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        record = conn.execute("SELECT * FROM vehicles WHERE plate=?", (plate,)).fetchone()
+        result = _decision_from_record(record, zone)
+        cursor = conn.execute(
+            """INSERT INTO events(plate,camera_id,zone,direction,decision,confidence,source_kind,occurred_at)
+               VALUES(?,?,?,?,?,?,?,?)""",
+            (plate, camera_id, zone, direction, result, round(float(confidence), 4), source_kind, utcnow()),
+        )
+        row = conn.execute("SELECT * FROM events WHERE id=?", (cursor.lastrowid,)).fetchone()
+        return dict(row)
 
 
 def purge_old_events() -> int:
