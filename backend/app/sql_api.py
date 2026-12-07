@@ -8,8 +8,8 @@ from dataclasses import dataclass
 from typing import Literal, Protocol
 from datetime import date
 import hmac
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, Query
+from pydantic import BaseModel, Field, model_validator
 from .lane_policy import WorkSchedule
 from . import reports
 
@@ -37,10 +37,26 @@ class VehicleInput(BaseModel):
     restricted_access:bool=False
     expires_on:date|None=None
 
+class CameraInput(BaseModel):
+    zone:Literal["FRONT","B1_CAR","B1_MOTO"]
+    name:str=Field(min_length=1,max_length=100)
+    source_secret_ref:str=Field(min_length=1,max_length=256,pattern=r"^[A-Za-z0-9_.-]+$")
+    direction:Literal["ENTRY","EXIT","UNSPECIFIED"]="UNSPECIFIED"
+    enabled:bool=False
+    roi_left:int=Field(default=0,ge=0,le=90)
+    roi_top:int=Field(default=0,ge=0,le=90)
+    roi_width:int=Field(default=100,ge=10,le=100)
+    roi_height:int=Field(default=100,ge=10,le=100)
+    @model_validator(mode="after")
+    def bounds(self):
+        if self.roi_left+self.roi_width>100 or self.roi_top+self.roi_height>100:
+            raise ValueError("ROI must fit frame")
+        return self
+
 class RoleInput(BaseModel):
     role:Literal["QUERY","ADMIN"]|None
 
-def build_router(repo,identity_provider=None):
+def build_router(repo,identity_provider=None,evidence_reader=None):
     provider=identity_provider or UnconfiguredIdentityProvider()
     router=APIRouter(prefix="/api")
 
@@ -104,7 +120,58 @@ def build_router(repo,identity_provider=None):
     @router.get("/events/live")
     @router.get("/events")
     def recent_events(limit:int=200,ctx=Depends(identity)):
-        return invoke(repo.recent_events,ctx[0].user_id,limit)
+        return invoke(repo.event_history,ctx[0].user_id,{},min(200,max(1,limit)),0)["items"]
+
+    def history_filters(plate:str=Query("",max_length=16),zone:Literal["FRONT","B1","B1_CAR","B1_MOTO"]|None=None,
+                        direction:Literal["ENTRY","EXIT","UNSPECIFIED"]|None=None,
+                        decision:Literal["AUTHORIZED","DENIED","UNVERIFIED"]|None=None,
+                        start:date|None=None,end:date|None=None):
+        return dict(plate=plate,zone=zone,direction=direction,decision=decision,start=start,end=end)
+
+    @router.get("/history")
+    @router.get("/history/live")
+    def history(filters=Depends(history_filters),limit:int=Query(50,ge=1,le=200),offset:int=Query(0,ge=0),ctx=Depends(identity)):
+        return invoke(repo.event_history,ctx[0].user_id,filters,limit,offset)
+
+    @router.get("/history/export.xlsx")
+    def export(filters=Depends(history_filters),ctx=Depends(identity)):
+        result=invoke(repo.event_history,ctx[0].user_id,filters,10001,0)
+        if result["total"]>10000:
+            raise HTTPException(422,"Narrow filters to at most 10,000 records")
+        content=reports.workbook(result["items"])
+        invoke(repo.audit_export,ctx[0].user_id)
+        return Response(content,media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        headers={"Content-Disposition":'attachment; filename="sander-lpr-events.xlsx"',"Cache-Control":"no-store"})
+
+    @router.get("/events/{event_id}/crop.jpg")
+    def crop(event_id:int,ctx=Depends(identity)):
+        name=invoke(repo.evidence_name,ctx[0].user_id,event_id)
+        if not name or evidence_reader is None:
+            raise HTTPException(404,"Evidence unavailable")
+        try:
+            content=evidence_reader(name)
+            if not isinstance(content,bytes) or len(content)>512*1024 or not content.startswith(b"\xff\xd8"):
+                raise ValueError("Invalid crop")
+        except (OSError,ValueError):
+            raise HTTPException(404,"Evidence unavailable") from None
+        return Response(content,media_type="image/jpeg",headers={"Cache-Control":"no-store"})
+
+    @router.get("/cameras")
+    def cameras(ctx=Depends(identity)):
+        return invoke(repo.cameras,ctx[0].user_id)
+
+    @router.post("/cameras",status_code=201)
+    def create_camera(data:CameraInput,ctx=Depends(admin)):
+        return invoke(repo.save_camera,ctx[0].user_id,data.model_dump())
+
+    @router.put("/cameras/{camera_id}")
+    def update_camera(camera_id:int,data:CameraInput,ctx=Depends(admin)):
+        return invoke(repo.save_camera,ctx[0].user_id,data.model_dump(),camera_id)
+
+    @router.delete("/cameras/{camera_id}")
+    def disable_camera(camera_id:int,ctx=Depends(admin)):
+        invoke(repo.disable_camera,ctx[0].user_id,camera_id)
+        return {"disabled":True}
 
     @router.get("/lane-policy")
     def schedules(ctx=Depends(identity)):

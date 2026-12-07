@@ -5,7 +5,7 @@ production data operations against the reviewed SanderLPR schema. EMS session
 validation and the API wiring are separate integration requirements.
 """
 from contextlib import contextmanager
-from datetime import datetime, timezone, timedelta, date
+from datetime import datetime, timezone, timedelta, date, time
 import math
 import os
 import json
@@ -203,3 +203,107 @@ class SQLServerRepository:
         with self.transaction() as cur:
             self._require_admin(cur,actor)
             return self._records(cur.execute("SELECT TOP (?) id,actor_ems_user_id,action,target,CONVERT(varchar(40),occurred_at,127) AS occurred_at FROM dbo.audit_log ORDER BY id DESC",max(1,min(int(limit),200))))
+
+    def event_history(self,actor,filters=None,limit=50,offset=0):
+        filters=filters or {}
+        limit=max(1,min(int(limit),10001))
+        offset=max(0,int(offset))
+        clauses=["(r.event_days IS NULL OR e.occurred_at>=DATEADD(day,-r.event_days,SYSDATETIMEOFFSET()))"]
+        args=[]
+        plate=filters.get("plate")
+        if plate:
+            normalized=normalize_plate(plate)
+            if not normalized:
+                raise ValueError("Invalid plate search")
+            clauses.append("e.plate LIKE ?")
+            args.append("%"+normalized+"%")
+        for key,column,allowed in (
+            ("zone","c.access_point_id",("FRONT","B1","B1_CAR","B1_MOTO")),
+            ("direction","e.direction",("ENTRY","EXIT","UNSPECIFIED")),
+            ("decision","e.decision",("AUTHORIZED","DENIED","UNVERIFIED")),
+        ):
+            value=filters.get(key)
+            if value:
+                if value not in allowed:
+                    raise ValueError("Invalid filter")
+                if key=="zone" and value=="B1":
+                    clauses.append("c.access_point_id IN ('B1_CAR','B1_MOTO')")
+                else:
+                    clauses.append(column+"=?")
+                    args.append(value)
+        start,end=filters.get("start"),filters.get("end")
+        if start and end and start>end:
+            raise ValueError("Invalid date interval")
+        local=timezone(timedelta(hours=8))
+        if start:
+            clauses.append("e.occurred_at>=?")
+            args.append(datetime.combine(start,time.min,local).isoformat())
+        if end:
+            if end==date.max:
+                raise ValueError("Invalid end date")
+            clauses.append("e.occurred_at<?")
+            args.append(datetime.combine(end+timedelta(days=1),time.min,local).isoformat())
+        source=(" FROM dbo.events e JOIN dbo.cameras c ON c.id=e.camera_id "
+                "CROSS JOIN dbo.retention_settings r WHERE r.id=1 AND "+" AND ".join(clauses))
+        with self.transaction() as cur:
+            if not cur.execute("SELECT role FROM dbo.lpr_permissions WHERE ems_user_id=?",actor).fetchone():
+                raise PermissionError("LPR permission required")
+            total=cur.execute("SELECT COUNT_BIG(*)"+source,*args).fetchone()[0]
+            items=self._records(cur.execute("""SELECT e.id,e.camera_id,e.plate,e.direction,e.decision,e.confidence,
+                CONVERT(varchar(40),e.occurred_at,127) AS occurred_at,c.access_point_id AS zone,
+                c.name AS camera_name,'CAMERA' AS source_kind,e.crop_status,
+                CAST(CASE WHEN e.crop_relative_path IS NOT NULL AND e.crop_expires_at>SYSDATETIMEOFFSET()
+                THEN 1 ELSE 0 END AS bit) AS has_crop"""+source+
+                " ORDER BY e.id DESC OFFSET ? ROWS FETCH NEXT ? ROWS ONLY",*args,offset,limit))
+            return {"items":items,"total":int(total),"limit":limit,"offset":offset}
+
+    def evidence_name(self,actor,event_id):
+        with self.transaction() as cur:
+            if not cur.execute("SELECT role FROM dbo.lpr_permissions WHERE ems_user_id=?",actor).fetchone():
+                raise PermissionError("LPR permission required")
+            row=cur.execute("""SELECT e.crop_relative_path FROM dbo.events e
+                CROSS JOIN dbo.retention_settings r WHERE r.id=1 AND e.id=?
+                AND e.crop_expires_at>SYSDATETIMEOFFSET()
+                AND (r.event_days IS NULL OR e.occurred_at>=DATEADD(day,-r.event_days,SYSDATETIMEOFFSET()))""",event_id).fetchone()
+            return row[0] if row else None
+
+    def audit_export(self,actor):
+        with self.transaction() as cur:
+            if not cur.execute("SELECT role FROM dbo.lpr_permissions WHERE ems_user_id=?",actor).fetchone():
+                raise PermissionError("LPR permission required")
+            self._audit(cur,actor,"EXPORT","access_history")
+
+    def cameras(self,actor):
+        with self.transaction() as cur:
+            if not cur.execute("SELECT role FROM dbo.lpr_permissions WHERE ems_user_id=?",actor).fetchone():
+                raise PermissionError("LPR permission required")
+            return self._records(cur.execute("""SELECT id,access_point_id AS zone,name,direction,enabled,
+                roi_left,roi_top,roi_width,roi_height FROM dbo.cameras ORDER BY id"""))
+
+    def save_camera(self,actor,data,ident=None):
+        lane=data["zone"]
+        name=data["name"].strip()
+        ref=data["source_secret_ref"].strip()
+        if lane not in ("FRONT","B1_CAR","B1_MOTO") or not name or not ref or "://" in ref or "@" in ref:
+            raise ValueError("Invalid camera or secret reference")
+        values=(lane,name,ref,data["direction"],data["enabled"],data["roi_left"],data["roi_top"],data["roi_width"],data["roi_height"])
+        with self.transaction() as cur:
+            self._require_admin(cur,actor)
+            if ident is None:
+                ident=cur.execute("""INSERT dbo.cameras(access_point_id,name,source_secret_ref,direction,enabled,roi_left,roi_top,roi_width,roi_height)
+                    OUTPUT INSERTED.id VALUES(?,?,?,?,?,?,?,?,?)""",*values).fetchone()[0]
+                action="CAMERA_CREATE"
+            else:
+                if cur.execute("""UPDATE dbo.cameras SET access_point_id=?,name=?,source_secret_ref=?,direction=?,enabled=?,
+                    roi_left=?,roi_top=?,roi_width=?,roi_height=? WHERE id=?""",*values,ident).rowcount!=1:
+                    raise LookupError("Camera not found")
+                action="CAMERA_UPDATE"
+            self._audit(cur,actor,action,ident)
+            return {"id":int(ident),"configuration_saved":True,"control_enabled":False}
+
+    def disable_camera(self,actor,ident):
+        with self.transaction() as cur:
+            self._require_admin(cur,actor)
+            if cur.execute("UPDATE dbo.cameras SET enabled=0 WHERE id=?",ident).rowcount!=1:
+                raise LookupError("Camera not found")
+            self._audit(cur,actor,"CAMERA_DISABLE",ident)

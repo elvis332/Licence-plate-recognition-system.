@@ -63,3 +63,35 @@ def test_sqlserver_migrations_and_repository():
     assert repo.record_observation(uuid.uuid4(),front,"ABC1234",.95,at)["decision"]=="DENIED"
     events=repo.recent_events("test-query")
     assert len(events)==6 and all("crop_relative_path" not in e for e in events)
+
+    # Same real SQL repository exercised through the management API with a
+    # synthetic identity provider. No actual EMS credentials or sessions.
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from backend.app.sql_api import build_router,VerifiedIdentity
+    class SyntheticEMS:
+        def verify(self,request):
+            uid={"admin":"test-admin","query":"test-query"}.get(request.cookies.get("ci-session"))
+            return VerifiedIdentity(uid,"ci-csrf") if uid else None
+        def user_exists(self,uid):
+            return uid in ("test-admin","test-query")
+    app=FastAPI()
+    app.include_router(build_router(repo,SyntheticEMS()))
+    with TestClient(app) as client:
+        assert client.get("/api/history").status_code==401
+        client.cookies.set("ci-session","query")
+        history=client.get("/api/history",params={"zone":"B1","plate":"ABC1234"})
+        assert history.status_code==200,history.text
+        assert history.json()["total"]==3
+        result=client.get("/api/history/export.xlsx")
+        assert result.status_code==200 and result.content.startswith(b"PK")
+        assert all("source_secret_ref" not in c for c in client.get("/api/cameras").json())
+        camera={"zone":"B1_MOTO","name":"Synthetic moto","source_secret_ref":"bench-moto"}
+        headers={"x-csrf-token":"ci-csrf"}
+        assert client.post("/api/cameras",json=camera,headers=headers).status_code==403
+        client.cookies.set("ci-session","admin")
+        created=client.post("/api/cameras",json=camera,headers=headers)
+        assert created.status_code==201,created.text
+        ident=created.json()["id"]
+        assert client.delete(f"/api/cameras/{ident}",headers=headers).status_code==200
+        assert any(c["id"]==ident and not c["enabled"] for c in client.get("/api/cameras").json())
