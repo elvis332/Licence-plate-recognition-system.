@@ -2,6 +2,7 @@ import React,{useEffect,useState} from 'react'
 import {t} from '../i18n.js'
 import {request} from '../api.js'
 import {Tag} from '../components/Common.jsx'
+import LaneSchedulePanel from './LaneSchedulePanel.jsx'
 
 const zones=['B1','FRONT']
 const states=['UNKNOWN','OPEN','CLOSED','MOVING','FAULT']
@@ -57,6 +58,7 @@ export default function GatePolicyPage({lang,session,vehicles}){
   const policyField=(key,value)=>{setPolicy(p=>({...p,[key]:value}));setResult(null)}
   const grantField=(key,value)=>{setGrant(g=>({...g,[key]:value,...(key==='main_access'&&!value?{closure_review:false}:{})}));setResult(null)}
   return <>
+    <LaneSchedulePanel lang={lang} session={session}/>
     <div className="system-warning"><strong>{t('gatePolicyHint',lang)}</strong></div>
     {error&&<div className="error-banner" role="alert">{error}</div>}
     {notice&&<p role="status">{notice}</p>}

@@ -47,13 +47,16 @@ def overview(session=Depends(require_auth)):
 
 @router.get("/api/access-points")
 def access_points(session=Depends(require_auth)):
-    # Explicitly declares that neither physical gate has an output connection.
+    # Valen's stated inventory, pending physical site confirmation.
+    from .lane_policy import schedule
+    from ...lane_policy import mode
+    now=datetime.now(timezone.utc)
     return [
-        {"zone": "B1", "name": "Basement rolling shutter",
-         "equipment": "EXISTING_UNVERIFIED", "integration": "NOT_CONNECTED", "control_enabled": False},
-        {"zone": "FRONT", "name": "Front parking barrier",
-         "equipment": "PROPOSED_NOT_INSTALLED", "integration": "NOT_CONNECTED", "control_enabled": False},
+        {"zone":"FRONT","name":"Front entrance barrier","equipment":"SITE_UNVERIFIED","integration":"NOT_CONNECTED","control_enabled":False,"schedule_mode":mode("FRONT",schedule("FRONT"),now)},
+        {"zone":"B1_CAR","name":"B1 car rolling shutter","equipment":"SITE_UNVERIFIED","integration":"NOT_CONNECTED","control_enabled":False,"schedule_mode":mode("B1_CAR",schedule("B1_CAR"),now)},
+        {"zone":"B1_MOTO","name":"B1 motorcycle rolling shutter","equipment":"SITE_UNVERIFIED","integration":"NOT_CONNECTED","control_enabled":False,"schedule_mode":mode("B1_MOTO",schedule("B1_MOTO"),now)},
     ]
+
 
 @router.get("/api/health")
 def health():

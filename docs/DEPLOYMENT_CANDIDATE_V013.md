@@ -11,11 +11,11 @@ This is NOT a production release. It consolidates the tested cb123c2 camera pipe
 | Selected language | Existing bilingual selector; status codes technical identifiers |
 | SQL Server separate SanderLPR | Numbered schema draft only; app still SQLite bench |
 | EMS users/user_sessions reuse; no EMS writes; separate LPR query/admin permission | Schema draft only; contract missing |
-| Employee/customer, car/motorcycle, restricted-time permit, deactivate, expiry and audit | Production schema draft; bench UI and persistence not yet migrated |
-| Event retention default unlimited, crop retention 180 days configurable | SQL schema draft; actual crop persistence/cleanup missing; bench retains its existing 30-day policy |
+| Employee/customer, car/motorcycle, restricted-time permit, deactivate, expiry and audit | Bench UI, additive migration and transaction audit implemented; SQL adapter pending |
+| Event retention default unlimited, crop retention 180 days configurable | Bench implemented; explicit old retention settings remain effective; crop capture opt-in, private text crop only; SQL adapter pending |
 | Independent recognition process | Optional spawned OCR child with bounded shared-memory IPC; separate Windows service and production ingestion still pending |
 | Windows services and Gitea / dist committed | Existing scripts; release ZIP builds dist; Gitea release/dist not yet published |
-| Front 24h; B1 car and motorcycle existing shutters open during work hours | Draft inventory only; field verification required |
+| Front 24h; B1 car and motorcycle existing shutters open during work hours | Three-point inventory, editable B1 schedule and hypothetical evaluation implemented; live camera-to-lane mapping, field hours and controls pending |
 | No gate output during pilot | Implemented |
 | Accuracy/response / 2-week observation | Not passed or performed |
 

@@ -98,6 +98,10 @@ def init_db() -> None:
                 expires_on TEXT,
                 PRIMARY KEY(vehicle_id,zone)
             );
+            CREATE TABLE IF NOT EXISTS lane_schedules (
+                lane_id TEXT PRIMARY KEY CHECK(lane_id IN ('B1_CAR','B1_MOTO')),
+                settings TEXT NOT NULL
+            );
             CREATE INDEX IF NOT EXISTS audit_time ON audit_log(occurred_at DESC);
             CREATE INDEX IF NOT EXISTS events_time ON events(occurred_at DESC);
             CREATE INDEX IF NOT EXISTS events_plate_time ON events(plate, occurred_at DESC);
