@@ -13,7 +13,7 @@ BEGIN
         CHECK(lane_id IN ('B1_CAR','B1_MOTO'))
     );
     ALTER TABLE dbo.events ADD crop_status varchar(16) NOT NULL CONSTRAINT DF_events_crop_status DEFAULT 'NOT_CAPTURED';
-    ALTER TABLE dbo.events ADD CONSTRAINT CK_events_crop_status CHECK(crop_status IN ('NOT_CAPTURED','SAVED','MISSING','WRITE_FAILED','EXPIRED','DISABLED'));
+    EXEC(N'ALTER TABLE dbo.events ADD CONSTRAINT CK_events_crop_status CHECK(crop_status IN (''NOT_CAPTURED'',''SAVED'',''MISSING'',''WRITE_FAILED'',''EXPIRED'',''DISABLED''))');
     INSERT dbo.schema_migrations(version) VALUES(2);
 END;
 COMMIT TRANSACTION;
