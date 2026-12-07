@@ -156,7 +156,7 @@ def test_directional_camera_event_and_safety_inventory():
         assert event["direction"] == "EXIT"
         assert client.get("/api/events").json()[0]["direction"] == "EXIT"
         points = client.get("/api/access-points").json()
-        assert len(points) == 2
+        assert {p['zone'] for p in points} == {'FRONT','B1_CAR','B1_MOTO'}
         assert all(p["control_enabled"] is False for p in points)
         assert client.post("/api/access-points", headers=headers).status_code == 405
 

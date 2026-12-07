@@ -9,7 +9,7 @@ This is NOT a production release. It consolidates the tested cb123c2 camera pipe
 | XlsxWriter | Implemented; formula/URL-safe cells |
 | Asia/Taipei yyyy/mm/dd HH:MM:SS | Display implemented |
 | Selected language | Existing bilingual selector; status codes technical identifiers |
-| SQL Server separate SanderLPR | Numbered schema draft only; app still SQLite bench |
+| SQL Server separate SanderLPR | Numbered schema drafts and parameterized repository implemented; live SQL Server integration and API wiring pending |
 | EMS users/user_sessions reuse; no EMS writes; separate LPR query/admin permission | Schema draft only; contract missing |
 | Employee/customer, car/motorcycle, restricted-time permit, deactivate, expiry and audit | Bench UI, additive migration and transaction audit implemented; SQL adapter pending |
 | Event retention default unlimited, crop retention 180 days configurable | Bench implemented; explicit old retention settings remain effective; crop capture opt-in, private text crop only; SQL adapter pending |
@@ -28,3 +28,6 @@ Valen provides redacted exact EMS authentication/session schema, cookie/token/CS
 3. Two-week front entrance observation, crop screenshots and result; 200 manually verified Excel rows; include night and rain or explicitly note unverified rain. Exact match only. No physical outputs. Day car >=95%, night >=90%, motorcycle >=85%, zero false authorization, response <=3s. Sub-second is additional optimization goal, not achieved/claimed. If motorcycles fail keep existing process.
 4. Confirm exact hardware inventory and manuals; separate independent safety interlocks; no integration until site safety and audit-before-command design validated. Manual and emergency passage independent.
 5. Verify database backup/restore, authentication/role revocation, retention, disconnected camera and process failure, Windows service restart, proxy TLS, resource use and release manifest. Valen signs off before Gitea publish or physical deployment.
+
+## SQL Server repository
+Install optional requirements-sqlserver.txt for an approved isolated SQL test environment. Migrations 001 and 002 are review-only. The repository refuses any database other than SanderLPR, supports vehicle registration/deactivation, independent LPR roles, and idempotent observation records. It does not authenticate EMS sessions, select the production backend, provision the initial administrator, run cleanup against SQL Server, or expose production endpoints yet. Unit tests use a fake connection; no real SQL instance has been exercised. Once Valen provisions and approves a database, set LPR_SQLSERVER_CONNECTION_STRING through the secure local environment and run python -m scripts.check_sqlserver (read-only). Never commit credentials. No SQL migrations are applied by the checker.
