@@ -12,6 +12,7 @@ import cv2
 from .recognition import RecognitionUnavailable, Recognizer
 from .devices.camera_source import open_camera
 from .tracking import ObservationTracker
+from .stream_clock import StreamClock
 
 
 PREVIEW_INTERVAL = .2
@@ -60,6 +61,9 @@ class CameraWorker:
     last_error_code: str | None = None
     _preview_at: float | None = None
     _fps: float | None = None
+    _source_lag: float | None = None
+    _source_clock: str = 'UNVERIFIED'
+    _backlog_resets: int = 0
     _ocr_ms: float | None = None
     _ocr_error: str | None = None
     _ocr_skipped: int = 0
@@ -96,6 +100,10 @@ class CameraWorker:
             self.last_frame_monotonic = None
             self._preview_at = None
             self._fps = None
+            self._source_lag = None
+            self._source_clock = 'UNVERIFIED'
+            if error in ('SOURCE_BACKLOG','SOURCE_TIMESTAMP_RESET'):
+                self._backlog_resets += 1
             self._ocr_ms = None
             self._ocr_error = None
             self._ocr_outcome = "STREAM_RESET"
@@ -124,6 +132,14 @@ class CameraWorker:
                     self._invalidate("CONNECTING")
                     started = time.monotonic()
                     count = 0
+                    clock = StreamClock()
+                    pts_prop = getattr(cv2, "CAP_PROP_PTS", None)
+                    fps = 0.
+                    if isinstance(source,str) and pts_prop is not None and hasattr(cap,"get"):
+                        try:
+                            fps = float(cap.get(cv2.CAP_PROP_FPS))
+                        except Exception:
+                            fps = 0.
                     while not self.stop_event.is_set():
                         ok, frame = cap.read()
                         if self.stop_event.is_set():
@@ -132,6 +148,30 @@ class CameraWorker:
                             self._invalidate("RECONNECTING", "READ_FAILED")
                             break
                         now = time.monotonic()
+                        reset = False
+                        if fps > 0:
+                            try:
+                                reset = clock.update(now,float(cap.get(pts_prop)),fps)
+                            except (TypeError,ValueError,cv2.error):
+                                clock.state,clock.lag="UNVERIFIED",None
+                        if reset:
+                            self._invalidate("RECONNECTING","SOURCE_TIMESTAMP_RESET" if clock.state=="DISCONTINUITY" else "SOURCE_BACKLOG")
+                            delay=1
+                            break
+                        if clock.state=="BACKLOG":
+                            # Do not publish a frame known to be falling behind.
+                            with self._lock:
+                                if self.status!="STALE":
+                                    self._generation+=1
+                                self._latest=None
+                                self.last_frame=None
+                                self._preview_at=None
+                                self.last_frame_monotonic=None
+                                self.status="STALE"
+                                self.last_error_code="SOURCE_BACKLOG"
+                                self._source_lag=clock.lag
+                                self._source_clock=clock.state
+                            continue
                         count += 1
                         with self._lock:
                             self.frames_received += 1
@@ -140,6 +180,8 @@ class CameraWorker:
                             self.last_frame_monotonic = now
                             self.last_seen = datetime.now(timezone.utc).isoformat(timespec="seconds")
                             self.frame_height, self.frame_width = frame.shape[:2]
+                            self._source_lag=clock.lag if clock.state=="RELATIVE_OK" else None
+                            self._source_clock=clock.state
                             self.status = "LIVE"
                             self.last_error_code = None
                             if now - started >= 1:
@@ -293,7 +335,8 @@ class CameraWorker:
                     frame_width=self.frame_width, frame_height=self.frame_height,
                     frames_received=self.frames_received, reconnect_count=self.reconnect_count,
                     last_error_code=self.last_error_code or self._ocr_error,
-                    capture_fps=self._fps, ocr_inference_ms=self._ocr_ms,
+                    capture_fps=self._fps, source_relative_lag_seconds=round(self._source_lag,2) if self._source_lag is not None else None,
+                    source_clock_status=self._source_clock, backlog_resets=self._backlog_resets, ocr_inference_ms=self._ocr_ms,
                     ocr_frames_skipped=self._ocr_skipped, ocr_outcome=self._ocr_outcome,
                     ocr_matches=list(self._ocr_matches), ocr_expired_results=self._ocr_expired,
                     last_record_ms=self._record_ms, last_db_write_ms=self._db_write_ms,
@@ -354,7 +397,7 @@ class CameraManager:
                     "frame_age_seconds": None, "frame_width": None,
                     "frame_height": None, "frames_received": 0,
                     "reconnect_count": 0, "last_error_code": None,
-                    "capture_fps": None, "ocr_inference_ms": None,
+                    "capture_fps": None, "source_relative_lag_seconds":None, "source_clock_status":"UNVERIFIED", "backlog_resets":0, "ocr_inference_ms": None,
                     "preview_age_seconds": None, "ocr_frames_skipped": 0,
                     "ocr_outcome": "NOT_TESTED", "ocr_matches": [], "ocr_expired_results": 0,
                     "last_record_ms": None, "last_db_write_ms": None,

@@ -106,6 +106,9 @@ class Handler(SimpleHTTPRequestHandler):
             self.end_headers()
             if self.command != "HEAD":
                 self.wfile.write(payload)
+        except (BrokenPipeError, ConnectionResetError):
+            # Browser canceled a preview request; never send a second response.
+            return
         except (OSError, http.client.HTTPException):
             logging.getLogger("sander-lpr.frontend").warning("BACKEND_PROXY_UNAVAILABLE")
             self.send_error(502, "Backend API unavailable")
