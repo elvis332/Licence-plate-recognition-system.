@@ -28,6 +28,7 @@ def overview(session=Depends(require_auth)):
         "FROM events WHERE occurred_at>=? AND source_kind='CAMERA'", (since,),
     )
     health = camera_diagnostics(storage.rows("SELECT id,name,zone,enabled FROM cameras ORDER BY id"),cameras.info)
+    ocr = recognizer.status() if callable(getattr(recognizer,"status",None)) else {"installed":recognizer.available(),"status":recognizer.last_status,"last_inference_at":recognizer.last_inference_at}
     return {
         "mode": "OBSERVE_ONLY",
         "diagnostics": health,
@@ -40,9 +41,9 @@ def overview(session=Depends(require_auth)):
         "events_24h": stats["total"] or 0,
         "authorized_24h": stats["authorized"] or 0,
         "denied_24h": stats["denied"] or 0,
-        "ocr_installed": recognizer.available(),
-        "ocr_status": ("NOT_INSTALLED" if not recognizer.available() else recognizer.last_status),
-        "ocr_last_inference_at": recognizer.last_inference_at,
+        "ocr_installed": ocr["installed"],
+        "ocr_status": ocr["status"] if ocr["installed"] or ocr["status"]=="SERVICE_UNAVAILABLE" else "NOT_INSTALLED",
+        "ocr_last_inference_at": ocr["last_inference_at"],
     }
 
 @router.get("/api/access-points")

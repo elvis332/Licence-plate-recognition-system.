@@ -13,7 +13,7 @@ This is NOT a production release. It consolidates the tested cb123c2 camera pipe
 | EMS users/user_sessions reuse; no EMS writes; separate LPR query/admin permission | Schema draft only; contract missing |
 | Employee/customer, car/motorcycle, restricted-time permit, deactivate, expiry and audit | Bench UI, additive migration and transaction audit implemented; SQL adapter pending |
 | Event retention default unlimited, crop retention 180 days configurable | Bench implemented; explicit old retention settings remain effective; crop capture opt-in, private text crop only; SQL adapter pending |
-| Independent recognition process | Optional spawned OCR child with bounded shared-memory IPC; separate Windows service and production ingestion still pending |
+| Independent recognition process | Optional spawned OCR child plus separately launchable loopback recognition service; Windows service registration and production ingestion still pending |
 | Windows services and Gitea / dist committed | Existing scripts; release ZIP builds dist; Gitea release/dist not yet published |
 | Front 24h; B1 car and motorcycle existing shutters open during work hours | Three-point inventory, editable B1 schedule and hypothetical evaluation implemented; live camera-to-lane mapping, field hours and controls pending |
 | No gate output during pilot | Implemented |
@@ -31,3 +31,6 @@ Valen provides redacted exact EMS authentication/session schema, cookie/token/CS
 
 ## SQL Server repository
 Install optional requirements-sqlserver.txt for an approved isolated SQL test environment. Migrations 001 and 002 are review-only. The repository refuses any database other than SanderLPR, supports vehicle registration/deactivation, independent LPR roles, and idempotent observation records. It does not authenticate EMS sessions, select the production backend, provision the initial administrator, run cleanup against SQL Server, or expose production endpoints yet. Unit tests use a fake connection; no real SQL instance has been exercised. Once Valen provisions and approves a database, set LPR_SQLSERVER_CONNECTION_STRING through the secure local environment and run python -m scripts.check_sqlserver (read-only). Never commit credentials. No SQL migrations are applied by the checker.
+
+## Independent recognition service bench mode
+The default thread mode is unchanged. In an isolated bench environment, configure a unique random shared token in the local .env, set LPR_RECOGNITION_MODE=service, and start `python -m scripts.start_recognition` in a separate terminal before starting management. Both processes must use the same absolute bench DB and crop directory. The service binds only 127.0.0.1 on a distinct port, authenticates every internal request, and owns camera workers. Stop/restart of management does not stop recognition. Service failures appear as unavailable and cannot command equipment. Restart the service to reconcile any saved-but-not-started camera settings. This is not a registered Windows production service; test process crash/restart, resource usage and token ACLs on Windows before commissioning. Production remains blocked.

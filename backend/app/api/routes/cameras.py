@@ -85,7 +85,11 @@ def create_camera(data: CameraInput, session=Depends(require_admin)):
          storage.utcnow(), data.roi_left, data.roi_top, data.roi_width, data.roi_height),
     )
     record = storage.one("SELECT * FROM cameras WHERE id=?", (ident,))
-    cameras.restart(camera=record)
+    try:
+        cameras.restart(camera=record)
+    except RuntimeError:
+        # Configuration is already saved; report the worker state, not a false rollback.
+        return {**camera_public(record),"worker_update_pending":True}
     return camera_public(record)
 
 @router.put("/api/cameras/{camera_id}")
@@ -108,7 +112,10 @@ def update_camera(camera_id: int, data: CameraUpdate, session=Depends(require_ad
              data.roi_width, data.roi_height, camera_id),
         )
     updated = storage.one("SELECT * FROM cameras WHERE id=?", (camera_id,))
-    cameras.restart(camera=updated)
+    try:
+        cameras.restart(camera=updated)
+    except RuntimeError:
+        return {**camera_public(updated),"worker_update_pending":True}
     return camera_public(updated)
 
 @router.delete("/api/cameras/{camera_id}")

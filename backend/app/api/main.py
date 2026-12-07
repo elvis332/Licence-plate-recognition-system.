@@ -45,8 +45,12 @@ async def lifespan(app: FastAPI):
     storage.purge_crops()
     if hasattr(recognizer, 'reset'):
         recognizer.reset()
-    for camera in storage.rows("SELECT * FROM cameras WHERE enabled=1"):
-        cameras.restart(camera=camera)
+    if os.getenv("LPR_RECOGNITION_MODE","thread").strip().lower()!="service":
+        for camera in storage.rows("SELECT * FROM cameras WHERE enabled=1"):
+            cameras.restart(camera=camera)
+    else:
+        from ..recognition_link import settings
+        settings()
     async def retention_loop():
         while True:
             await asyncio.sleep(3600)
