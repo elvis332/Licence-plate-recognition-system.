@@ -58,7 +58,7 @@ const text = {
   chooseImage:['Choose photo','選擇照片'], runOCR:['Analyze image','辨識照片'],
   matches:['Recognized plates','辨識結果'], noMatch:['No supported plate detected','未偵測到支援格式的車牌'],
   status:['Status','狀態'], resolution:['Resolution','解析度'], reconnects:['Reconnects','重新連線次數'],
-  lastFrame:['Last frame','最後畫面'], frameAge:['Frame age','影像延遲'], enabled:['Enabled','啟用'],
+  lastFrame:['Last frame','最後畫面'], frameAge:['Receive age (not end-to-end)','接收時間差（非端到端延遲）'], captureFPS:['Capture FPS','擷取 FPS'], ocrMS:['OCR time','辨識耗時'], previewAge:['Preview receive age','預覽接收時間差'], enabled:['Enabled','啟用'],
   cameraOffline:['Awaiting camera connection','等待攝影機連線'], refresh:['Refresh','重新整理'],
   systemReady:['Access application','門禁管理系統'], operational:['Service responding','服務正常'],
   ocrStatus:['OCR availability','辨識引擎狀態'], installed:['Installed','已安裝'], notInstalled:['Not installed','尚未安裝'],
@@ -140,14 +140,50 @@ function EventTable({events,lang,emptyDetail}){
     </tr>):<tr><td colSpan="7"><Empty icon={History} title={t('noEvents',lang)} description={emptyDetail||t('noEventsDesc',lang)}/></td></tr>}</tbody>
   </table></div>
 }
-function CameraCard({camera,lang,onDelete,tick}){
-  const [broken,setBroken]=useState(false)
-  const status=camera.status||'OFFLINE', live=['LIVE','VIDEO_ONLY','OCR_ERROR'].includes(status)
-  useEffect(()=>setBroken(false),[tick,camera.id])
+function CameraCard({camera,lang,onDelete}){
+  const [image,setImage]=useState(null)
+  const status=camera.status||'OFFLINE'
+  const live=['LIVE','VIDEO_ONLY','OCR_ERROR'].includes(status)
+  useEffect(()=>{
+    let active=true, timer, controller, current=null
+    setImage(null)
+    if(!live)return
+    async function refresh(){
+      controller=new AbortController()
+      const timeout=setTimeout(()=>controller.abort(),2500)
+      try{
+        const response=await fetch('/api/cameras/'+camera.id+'/frame.jpg',{cache:'no-store',signal:controller.signal,credentials:'same-origin'})
+        if(!response.ok)throw new Error('preview unavailable')
+        const blob=await response.blob()
+        if(!active)return
+        const next=URL.createObjectURL(blob)
+        const previous=current
+        current=next
+        setImage(next)
+        if(previous)URL.revokeObjectURL(previous)
+      }catch{
+        if(active){
+          setImage(null)
+          if(current)URL.revokeObjectURL(current)
+          current=null
+        }
+      }finally{
+        clearTimeout(timeout)
+        if(active)timer=setTimeout(refresh,200)
+      }
+    }
+    refresh()
+    return ()=>{
+      active=false
+      clearTimeout(timer)
+      controller?.abort()
+      if(current)URL.revokeObjectURL(current)
+    }
+  },[camera.id,live])
   return <article className="camera-card">
     <div className="feed">
       <div className="feed-top"><Tag tone={statusColors[status]||'muted'} icon={Radio}>{status.replaceAll('_',' ')}</Tag><span className="feed-code">{camera.zone}</span></div>
-      {live&&!broken?<img alt={'Live preview: '+camera.name} src={'/api/cameras/'+camera.id+'/frame.jpg?t='+tick} onError={()=>setBroken(true)}/>:<div className="feed-empty"><VideoOff size={34}/><span>{t('noFeed',lang)}</span><small>{camera.last_error_code||status}</small></div>}
+      {live&&image?<img alt={'Live preview: '+camera.name} src={image}/>:<div className="feed-empty"><VideoOff size={34}/><span>{t('noFeed',lang)}</span><small>{camera.last_error_code||status}</small></div>}
       <div className="feed-overlay"><ScanLine size={15}/> {t('liveCam',lang)}</div>
     </div>
     <div className="camera-body">
@@ -185,7 +221,6 @@ export default function App(){
   const [camForm,setCamForm]=useState(initialCamera)
   const [search,setSearch]=useState('')
   const [busy,setBusy]=useState(false)
-  const [tick,setTick]=useState(0)
   const [imageZone,setImageZone]=useState('B1')
   const [file,setFile]=useState(null)
   const [ocrResult,setOcrResult]=useState(null)
@@ -202,7 +237,6 @@ export default function App(){
   },[session])
   useEffect(()=>{request('me').then(setSession).catch(e=>{setSession(null);setLoginError('')})},[])
   useEffect(()=>{if(!session)return;load();const timer=setInterval(load,10000);return()=>clearInterval(timer)},[load,session])
-  useEffect(()=>{if(!session)return;const timer=setInterval(()=>setTick(v=>v+1),3500);return()=>clearInterval(timer)},[session])
   const authorized=useMemo(()=>data.vehicles.filter(v=>v.active),[data.vehicles])
   const filteredVehicles=useMemo(()=>data.vehicles.filter(v=>[v.plate,v.owner].some(x=>String(x||'').toLowerCase().includes(search.toLowerCase()))),[data.vehicles,search])
   const liveCameras=data.cameras.filter(c=>['LIVE','VIDEO_ONLY'].includes(c.status)).length
@@ -282,7 +316,7 @@ export default function App(){
         </>}
         {page==='cameras'&&<>
           <div className="section-heading tight"><div><h2>{t('camerasConfigured',lang)}</h2><p>{cameras.length} {t('cameras',lang).toLowerCase()} · {liveCameras} {t('operational',lang).toLowerCase()}</p></div><Tag tone="warn" icon={Info}>{t('observe',lang)}</Tag></div>
-          {cameras.length?<div className="camera-grid">{cameras.map(camera=><CameraCard key={camera.id} camera={camera} tick={tick} lang={lang} onDelete={delCamera}/>)}</div>:<section className="panel"><Empty icon={Camera} title={t('noCameras',lang)} description={t('noCamerasDesc',lang)} action={<button className="button primary" onClick={()=>{setCamForm(initialCamera);setModal({type:'camera'})}}><Plus size={17}/>{t('addCamera',lang)}</button>}/></section>}
+          {cameras.length?<div className="camera-grid">{cameras.map(camera=><CameraCard key={camera.id} camera={camera} lang={lang} onDelete={delCamera}/>)}</div>:<section className="panel"><Empty icon={Camera} title={t('noCameras',lang)} description={t('noCamerasDesc',lang)} action={<button className="button primary" onClick={()=>{setCamForm(initialCamera);setModal({type:'camera'})}}><Plus size={17}/>{t('addCamera',lang)}</button>}/></section>}
           <section className="panel upload-panel"><div className="panel-header"><div><h2>{t('testImage',lang)}</h2><p>{t('testImageDesc',lang)}</p></div><Tag tone={overview.ocr_status==='OK'?'good':'warn'} icon={Activity}>{t(overview.ocr_status==='OK'?'ocrReady':overview.ocr_status==='ERROR'?'ocrFailed':overview.ocr_installed?'ocrNotTested':'notInstalled',lang)} OCR</Tag></div>
             <form onSubmit={tryImage} className="upload-form"><label className="upload-drop"><UploadCloud size={27}/><strong>{file?file.name:t('chooseImage',lang)}</strong><small>JPEG / PNG / WebP · 6 MB max</small><input type="file" accept="image/jpeg,image/png,image/webp" onChange={e=>setFile(e.target.files[0]||null)}/></label><label className="field"><span>{t('chooseSite',lang)}</span><select value={imageZone} onChange={e=>setImageZone(e.target.value)}><option value="B1">{t('b1',lang)}</option><option value="FRONT">{t('front',lang)}</option></select></label><button disabled={!file||busy} type="submit" className="button primary"><ScanLine size={17}/>{t('runOCR',lang)}</button></form>
             {ocrResult&&<div className="ocr-result"><strong>{t('matches',lang)}</strong>{ocrResult.matches.length?<div className="match-list">{ocrResult.matches.map(m=><div key={m.id}><span className="plate-chip">{m.plate}</span><Tag tone={m.decision==='AUTHORIZED'?'good':'bad'}>{t(m.decision==='AUTHORIZED'?'authorized':'unauthorized',lang)}</Tag><span>{Math.round(m.confidence*100)}%</span></div>)}</div>:<p>{t('noMatch',lang)}</p>}</div>}
@@ -298,7 +332,7 @@ export default function App(){
             <section className="panel system-card"><span className="system-icon tone-purple"><ScanLine size={22}/></span><h3>{t('ocrStatus',lang)}</h3><Tag tone={overview.ocr_status==='OK'?'good':'warn'} icon={overview.ocr_status==='OK'?CheckCircle2:CircleAlert}>{t(overview.ocr_status==='OK'?'ocrReady':overview.ocr_status==='ERROR'?'ocrFailed':overview.ocr_installed?'ocrNotTested':'notInstalled',lang)}</Tag><p>RapidOCR / ONNX Runtime</p></section>
             <section className="panel system-card"><span className="system-icon tone-orange"><LockKeyhole size={22}/></span><h3>{t('integration',lang)}</h3><Tag tone="warn">{t('disconnected',lang)}</Tag><p>{t('noHardware',lang)}</p></section></div>
           <section className="panel"><div className="panel-header"><div><h2>{t('camerasConfigured',lang)}</h2><p>{t('systemDesc',lang)}</p></div><button onClick={load} className="button secondary small"><RefreshCw size={15}/>{t('refresh',lang)}</button></div>
-            <div className="table-scroll"><table className="data-table"><thead><tr><th>{t('cameraName',lang)}</th><th>{t('status',lang)}</th><th>{t('resolution',lang)}</th><th>{t('frameAge',lang)}</th><th>{t('reconnects',lang)}</th><th>{t('lastFrame',lang)}</th></tr></thead><tbody>{cameras.length?cameras.map(c=><tr key={c.id}><td>{c.name}</td><td><Tag tone={statusColors[c.status]||'muted'}>{c.status||'—'}</Tag></td><td>{c.frame_width?c.frame_width+'×'+c.frame_height:'—'}</td><td>{c.frame_age_seconds!=null?c.frame_age_seconds+'s':'—'}</td><td>{c.reconnect_count||0}</td><td>{dateDisplay(c.last_seen,lang)}</td></tr>):<tr><td colSpan="6"><Empty icon={Camera} title={t('noCameras',lang)} description={t('noCamerasDesc',lang)}/></td></tr>}</tbody></table></div>
+            <div className="table-scroll"><table className="data-table"><thead><tr><th>{t('cameraName',lang)}</th><th>{t('status',lang)}</th><th>{t('resolution',lang)}</th><th>{t('frameAge',lang)}</th><th>{t('captureFPS',lang)}</th><th>{t('ocrMS',lang)}</th><th>{t('previewAge',lang)}</th><th>{t('reconnects',lang)}</th><th>{t('lastFrame',lang)}</th></tr></thead><tbody>{cameras.length?cameras.map(c=><tr key={c.id}><td>{c.name}</td><td><Tag tone={statusColors[c.status]||'muted'}>{c.status||'—'}</Tag></td><td>{c.frame_width?c.frame_width+'×'+c.frame_height:'—'}</td><td>{c.frame_age_seconds!=null?c.frame_age_seconds+'s':'—'}</td><td>{c.capture_fps??'—'}</td><td>{c.ocr_inference_ms!=null?c.ocr_inference_ms+' ms':'—'}</td><td>{c.preview_age_seconds!=null?c.preview_age_seconds+'s':'—'}</td><td>{c.reconnect_count||0}</td><td>{dateDisplay(c.last_seen,lang)}</td></tr>):<tr><td colSpan="9"><Empty icon={Camera} title={t('noCameras',lang)} description={t('noCamerasDesc',lang)}/></td></tr>}</tbody></table></div>
           </section>
           <section className="panel"><div className="panel-header"><div><h2>{t('integration',lang)}</h2><p>{t('safeDesc',lang)}</p></div></div><div className="access-rows">{(accessPoints||[]).map(p=><div key={p.zone}><span className="access-zone">{p.zone}</span><div><strong>{p.name}</strong><small>{p.equipment?.replaceAll('_',' ')}</small></div><Tag tone="warn" icon={LockKeyhole}>{t('disconnected',lang)}</Tag></div>)}</div></section>
           <div className="system-warning"><Info size={19}/><div><strong>{t('safeDesign',lang)}</strong><p>{t('safeDesc',lang)}</p></div></div>

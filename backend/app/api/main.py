@@ -294,7 +294,7 @@ def camera_frame(camera_id: int, session=Depends(require_auth)):
     jpg = cameras.jpeg(camera_id)
     if not jpg:
         raise HTTPException(503, "Camera frame not available")
-    return Response(content=jpg, media_type="image/jpeg")
+    return Response(content=jpg, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
 
 @app.get("/api/events")
