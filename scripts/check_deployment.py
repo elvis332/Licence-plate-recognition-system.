@@ -21,6 +21,7 @@ def check(root=ROOT,server=False):
     if not (root/"frontend/dist/index.html").is_file(): issues.append("Build frontend/dist on developer PC")
     if not (root/".env").is_file(): issues.append("Create dedicated .env")
     if server:
+        issues.append('PRODUCTION BLOCKED: SQL Server persistence, EMS authentication, separate recognition service and screenshot retention are not integrated or accepted')
         if config.get("LPR_LOCAL_NO_AUTH","true").strip().lower() not in ("false","0","no"):
             issues.append("Disable localhost passwordless mode")
         if config.get("LPR_WEB_HOST","127.0.0.1")!="127.0.0.1":

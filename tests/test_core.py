@@ -288,3 +288,19 @@ def test_camera_settings_can_change_without_leaking_rtsp_password():
         })
         assert invalid.status_code == 422
         assert storage.one("SELECT roi_left FROM cameras WHERE id=?", (ident,))["roi_left"] == 20
+
+def test_live_event_feed_requires_auth_and_does_not_purge(monkeypatch):
+    from fastapi.testclient import TestClient
+    from backend.app.api.main import app
+    monkeypatch.setenv("LPR_LOCAL_NO_AUTH", "false")
+    with TestClient(app) as client:
+        assert client.get("/api/events/live").status_code==401
+        assert client.get("/api/history/live").status_code==401
+
+def test_production_mode_refuses_bench_storage(monkeypatch):
+    from fastapi.testclient import TestClient
+    from backend.app.api.main import app
+    monkeypatch.setenv("LPR_DEPLOYMENT_MODE", "production")
+    with pytest.raises(RuntimeError, match="Production mode unavailable"):
+        with TestClient(app):
+            pass

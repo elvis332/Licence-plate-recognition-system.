@@ -31,6 +31,8 @@ logger = logging.getLogger("sander-lpr.api")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    if os.getenv("LPR_DEPLOYMENT_MODE", "bench").strip().lower() != "bench":
+        raise RuntimeError("Production mode unavailable: SQL Server / EMS integration not accepted")
     password = os.getenv("LPR_ADMIN_PASSWORD", "")
     storage.init_db()
     if not local_passwordless_mode() and not storage.one("SELECT id FROM users LIMIT 1") and (
@@ -49,7 +51,7 @@ async def lifespan(app: FastAPI):
         logger.info('SERVICE_STOPPED')
 
 
-app = FastAPI(title="Sander Facility Engineering | License Plate Recognition", version="0.12.0",
+app = FastAPI(title="Sander Facility Engineering | License Plate Recognition", version="0.13.0",
               lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 app.mount("/assets", StaticFiles(directory=WEB / "assets", check_dir=False), name="assets")
 

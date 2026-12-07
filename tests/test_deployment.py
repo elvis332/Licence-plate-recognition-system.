@@ -26,7 +26,9 @@ def test_server_preflight_requires_named_admin_and_dist(tmp_path,clean_env):
     assert not check(tmp_path,server=True)["ok"]
     (tmp_path/"frontend/dist").mkdir(parents=True)
     (tmp_path/"frontend/dist/index.html").write_text("built")
-    assert check(tmp_path,server=True)["ok"]
+    result=check(tmp_path,server=True)
+    assert not result["ok"]
+    assert any("PRODUCTION BLOCKED" in issue for issue in result["issues"])
 
 def test_port_collision_rejected(tmp_path,clean_env):
     (tmp_path/".env").write_text("LPR_API_PORT=8001\nLPR_WEB_PORT=8001\n")

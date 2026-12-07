@@ -10,10 +10,10 @@ from pathlib import Path, PurePosixPath
 
 ROOT=Path(__file__).resolve().parents[1]
 TOP={"AGENTS.md","README.md","LICENSE","requirements.txt","requirements-ocr.txt","pytest.ini",".env.example",".gitignore","VERSION"}
-PREFIXES=("backend/","frontend/src/","scripts/","docs/","tests/",".github/workflows/")
+PREFIXES=("backend/","frontend/src/","scripts/","docs/","tests/",".github/workflows/","sql/")
 FRONTEND={"frontend/index.html","frontend/package.json","frontend/package-lock.json","frontend/vite.config.js","frontend/public/.gitkeep"}
 OFFLINE={"_offline/install.ps1","_offline/README.txt"}
-SUFFIXES={".py",".jsx",".js",".mjs",".css",".json",".md",".txt",".ps1",".yml",".yaml",".toml",".ini"}
+SUFFIXES={".py",".jsx",".js",".mjs",".css",".json",".md",".txt",".ps1",".yml",".yaml",".toml",".ini",".sql"}
 
 def allowed_source(name):
     p=PurePosixPath(name)

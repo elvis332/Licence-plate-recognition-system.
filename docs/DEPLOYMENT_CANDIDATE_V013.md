@@ -1,0 +1,30 @@
+# v0.13 integrated bench / production migration review
+
+This is NOT a production release. It consolidates the tested cb123c2 camera pipeline into modular v0.12 with ROI, hardened recognition validation, consecutive two-frame tracker (min .80), permission/audit pages, history filtering, deployment scripts, backups and reports. No real gate command is implemented. Fast OCR trades distance coverage for speed; use detail profile for comparisons. Bench SQLite/local accounts stay intact. Back up the bench database before trying a separate candidate; don't migrate synthetic test records into production.
+
+## Valen 2026-12-03 requirements and status
+| Requirement | v0.13 status |
+|---|---|
+| FastAPI / React+Vite | Implemented |
+| XlsxWriter | Implemented; formula/URL-safe cells |
+| Asia/Taipei yyyy/mm/dd HH:MM:SS | Display implemented |
+| Selected language | Existing bilingual selector; status codes technical identifiers |
+| SQL Server separate SanderLPR | Numbered schema draft only; app still SQLite bench |
+| EMS users/user_sessions reuse; no EMS writes; separate LPR query/admin permission | Schema draft only; contract missing |
+| Employee/customer, car/motorcycle, restricted-time permit, deactivate, expiry and audit | Production schema draft; bench UI and persistence not yet migrated |
+| Event retention default unlimited, crop retention 180 days configurable | SQL schema draft; actual crop persistence/cleanup missing; bench retains its existing 30-day policy |
+| Independent recognition process | Threads in bench; production process/IPC pending |
+| Windows services and Gitea / dist committed | Existing scripts; release ZIP builds dist; Gitea release/dist not yet published |
+| Front 24h; B1 car and motorcycle existing shutters open during work hours | Draft inventory only; field verification required |
+| No gate output during pilot | Implemented |
+| Accuracy/response / 2-week observation | Not passed or performed |
+
+## IT integration prerequisites
+Valen provides redacted exact EMS authentication/session schema, cookie/token/CSRF behavior, admin API contract, user ID type and timezone utility; SQL Server version/ODBC driver, separate DB and least-privilege credentials through approved secret channel; designated initial LPR admin ID; location for protected crop files/ACLs; HTTPS proxy/service account/ports; physical camera/entry confirmation. No password or RTSP secrets in Git. Use real schema rather than inventing EMS password/session logic. SQL migration 001 is a review-only draft, not executed or verified against SQL Server. NVARCHAR EMS ID is provisional and must match approved mapping. Camera secret reference design requires actual storage integration. Permissions to EMS tables SELECT-only; no direct writes. Management API must require LPR QUERY/ADMIN independently from EMS admin. Do not use the local account API for production. The Windows installer calls server preflight, which deliberately refuses production; production mode in API also refused. Do not bypass this guard.
+
+## Pilot release acceptance
+1. Compare bench and candidate on existing computer, single camera, no purchase. Record exact SHA/CPU/RAM/transport/resolution/profile/ROI. Compare plate-at-stop-to-record and browser appearance with stopwatch. No extrapolation from receive age.
+2. Quick screening: 20 cars and 20 motorcycles daytime and nighttime each; <80% full-plate accuracy stop and adjust placement. Motorcycle rear plate only.
+3. Two-week front entrance observation, crop screenshots and result; 200 manually verified Excel rows; include night and rain or explicitly note unverified rain. Exact match only. No physical outputs. Day car >=95%, night >=90%, motorcycle >=85%, zero false authorization, response <=3s. Sub-second is additional optimization goal, not achieved/claimed. If motorcycles fail keep existing process.
+4. Confirm exact hardware inventory and manuals; separate independent safety interlocks; no integration until site safety and audit-before-command design validated. Manual and emergency passage independent.
+5. Verify database backup/restore, authentication/role revocation, retention, disconnected camera and process failure, Windows service restart, proxy TLS, resource use and release manifest. Valen signs off before Gitea publish or physical deployment.
