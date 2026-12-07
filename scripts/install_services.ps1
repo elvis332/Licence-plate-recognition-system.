@@ -1,16 +1,22 @@
 #Requires -RunAsAdministrator
 # Valen-style WinSW installation. Separate LPR services, never touch EMS.
-param([Parameter(Mandatory=$true)][string]$WinSW,[switch]$Start)
+param([Parameter(Mandatory=$true)][string]$WinSW,[switch]$Start,[switch]$BenchOnly)
 $ErrorActionPreference = "Stop"
 $Root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 Set-Location -LiteralPath $Root
 $Python = Join-Path $Root ".venv\Scripts\python.exe"
 if (!(Test-Path -LiteralPath $Python)) { throw "Install dependencies first." }
-$Check = & $Python -m scripts.check_deployment --server
+# Production stays blocked; explicit switch for isolated loopback bench services.
+if ($BenchOnly) {
+    $Check = & $Python -m scripts.check_deployment --bench-services
+} else {
+    $Check = & $Python -m scripts.check_deployment --server
+}
 if ($LASTEXITCODE -ne 0) { throw "Deployment preflight failed: $Check" }
 $Settings = $Check | ConvertFrom-Json
 $WinSW = (Resolve-Path -LiteralPath $WinSW).Path
 $Defs = @(
+    @{ Id="LPR-Recognition"; Args="-m scripts.start_recognition"; Port=$Settings.recognition_port },
     @{ Id="LPR-API"; Args="-m scripts.start_api"; Port=$Settings.api_port },
     @{ Id="LPR-Frontend"; Args="-m scripts.serve_frontend"; Port=$Settings.web_port }
 )
@@ -72,4 +78,4 @@ try {
     }
     throw
 }
-Write-Host "LPR services registered. IT must verify ACLs, HTTPS proxy, camera access and service health."
+Write-Host "LPR services registered for isolated bench operation only. Verify ACLs, camera access and service recovery. Production remains blocked."

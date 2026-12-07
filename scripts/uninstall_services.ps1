@@ -2,7 +2,7 @@
 # Removes only LPR services. Preserves data, configuration, logs and EMS.
 $ErrorActionPreference = "Stop"
 $Root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
-foreach ($Id in @("LPR-Frontend","LPR-API")) {
+foreach ($Id in @("LPR-Frontend","LPR-API","LPR-Recognition")) {
     $Svc = Get-Service -Name $Id -ErrorAction SilentlyContinue
     if (!$Svc) { continue }
     $Exe = Join-Path $Root "services\$Id.exe"

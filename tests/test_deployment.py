@@ -45,3 +45,22 @@ def test_first_admin_bootstrap_uses_named_account_and_refuses_second(tmp_path,mo
     assert "password_hash" not in admin
     with pytest.raises(ValueError,match="already"):
         provision("other","unique-test-password-456")
+
+def test_three_service_bench_preflight_does_not_unlock_production(tmp_path,clean_env):
+    path=tmp_path/"bench.db"
+    with sqlite3.connect(path) as con:
+        con.execute("CREATE TABLE users(role TEXT,active INTEGER)")
+        con.execute("INSERT INTO users VALUES ('ADMIN',1)")
+    (tmp_path/"frontend/dist").mkdir(parents=True)
+    (tmp_path/"frontend/dist/index.html").write_text("built")
+    (tmp_path/".env").write_text(
+        f"LPR_DB_PATH={path.as_posix()}\nLPR_API_PORT=8001\nLPR_WEB_PORT=5174\n"
+        "LPR_RECOGNITION_PORT=8002\nLPR_RECOGNITION_MODE=service\n"
+        "LPR_RECOGNITION_SERVICE_TOKEN="+"A"*40+"\nLPR_LOCAL_NO_AUTH=false\n")
+    result=check(tmp_path,bench_services=True)
+    assert result["ok"],result
+    assert result["recognition_port"]==8002
+    assert not check(tmp_path,server=True)["ok"]
+    with (tmp_path/".env").open("a") as f:
+        f.write("LPR_RECOGNITION_PORT=8001\n")
+    assert not check(tmp_path,bench_services=True)["ok"]

@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 import sqlite3
+import re
 from dotenv import dotenv_values
 ROOT=Path(__file__).resolve().parents[1]
 
@@ -15,7 +16,7 @@ def settings(root=ROOT):
         raise ValueError("Choose distinct unprivileged API and frontend ports")
     return config,api,web
 
-def check(root=ROOT,server=False):
+def check(root=ROOT,server=False,bench_services=False):
     config,api,web=settings(root)
     issues=[]
     if not (root/"frontend/dist/index.html").is_file(): issues.append("Build frontend/dist on developer PC")
@@ -40,14 +41,50 @@ def check(root=ROOT,server=False):
                         issues.append("Create a named active administrator first")
             except sqlite3.Error:
                 issues.append("Initialize separate LPR database and named administrator")
-    return {"ok":not issues,"api_port":api,"web_port":web,"issues":issues}
+    recognition_port=int(config.get("LPR_RECOGNITION_PORT","8002"))
+    if bench_services:
+        saved=dotenv_values(root/".env")
+        if saved.get("LPR_DEPLOYMENT_MODE","bench").lower()!="bench":
+            issues.append("Bench service installation requires bench mode")
+        if saved.get("LPR_RECOGNITION_MODE")!="service":
+            issues.append("Persist LPR_RECOGNITION_MODE=service in .env")
+        if saved.get("LPR_LOCAL_NO_AUTH","true").lower() not in ("false","0","no"):
+            issues.append("Bench services require named local accounts")
+        if saved.get("LPR_WEB_HOST","127.0.0.1")!="127.0.0.1":
+            issues.append("Bench services must bind loopback only")
+        if not re.fullmatch(r"[A-Za-z0-9_-]{32,128}",saved.get("LPR_RECOGNITION_SERVICE_TOKEN") or ""):
+            issues.append("Configure a unique persistent recognition token")
+        recognition_port=int(saved.get("LPR_RECOGNITION_PORT","8002"))
+        api=int(saved.get("LPR_API_PORT","8000"))
+        web=int(saved.get("LPR_WEB_PORT","5173"))
+        if not all(1024<=p<=65535 for p in (api,web,recognition_port)) or len({api,web,recognition_port})!=3:
+            issues.append("Choose three distinct unprivileged ports")
+        if {api,web,recognition_port}&{8000,5173}:
+            issues.append("Avoid EMS-reserved ports 8000/5173")
+        path=Path(saved.get("LPR_DB_PATH","data/lpr.sqlite3"))
+        if not path.is_absolute() or "onedrive" in str(path).lower():
+            issues.append("Use an absolute non-OneDrive bench database path")
+        else:
+            try:
+                with sqlite3.connect(path.resolve().as_uri()+"?mode=ro",uri=True) as con:
+                    if not con.execute("SELECT 1 FROM users WHERE role='ADMIN' AND active=1 LIMIT 1").fetchone():
+                        issues.append("Create a named active bench administrator")
+            except sqlite3.Error:
+                issues.append("Initialize isolated bench database")
+        if saved.get("LPR_STORE_CROPS","false").lower() in ("1","true","yes"):
+            folder=Path(saved.get("LPR_CROP_DIR",""))
+            if not folder.is_absolute() or "onedrive" in str(folder).lower():
+                issues.append("Use a private absolute non-OneDrive crop path")
+    return {"ok":not issues,"api_port":api,"web_port":web,"recognition_port":recognition_port,"issues":issues}
 
 def main():
     p=argparse.ArgumentParser()
-    p.add_argument("--server",action="store_true")
+    mode=p.add_mutually_exclusive_group()
+    mode.add_argument("--server",action="store_true")
+    mode.add_argument("--bench-services",action="store_true")
     args=p.parse_args()
     try:
-        result=check(server=args.server)
+        result=check(server=args.server,bench_services=args.bench_services)
     except (ValueError,TypeError):
         result={"ok":False,"issues":["Invalid deployment port configuration"]}
     print(json.dumps(result))

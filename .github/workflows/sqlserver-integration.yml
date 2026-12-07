@@ -25,7 +25,7 @@ jobs:
           sudo dpkg -i /tmp/msprod.deb
           sudo apt-get update -q
           sudo ACCEPT_EULA=Y apt-get install -y msodbcsql18 unixodbc-dev
-          python -m pip install -r requirements-sqlserver.txt pytest
+          python -m pip install -r requirements-sqlserver.txt pytest httpx
       - name: Start disposable SQL Server 2022
         shell: bash
         run: |
