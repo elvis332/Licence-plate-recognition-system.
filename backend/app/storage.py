@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import sqlite3
+from . import evidence
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -110,6 +111,10 @@ def init_db() -> None:
         ):
             if field not in vehicle_columns:
                 conn.execute(f"ALTER TABLE vehicles ADD COLUMN {field} {definition}")
+        event_columns = {row["name"] for row in conn.execute("PRAGMA table_info(events)")}
+        for field, definition in (("crop_name","TEXT"),("crop_status","TEXT NOT NULL DEFAULT 'NOT_CAPTURED'")):
+            if field not in event_columns:
+                conn.execute(f"ALTER TABLE events ADD COLUMN {field} {definition}")
         # ROI defaults keep old cameras at full-frame without losing configurations.
         camera_columns = {row["name"] for row in conn.execute("PRAGMA table_info(cameras)")}
         for field, default in (("roi_left", 0), ("roi_top", 0),
@@ -175,21 +180,58 @@ def decision(plate: str, zone: str) -> str:
 
 def log_event(plate: str, zone: str, confidence: float,
               camera_id: int | None = None, source_kind: str = "CAMERA",
-              direction: str = "UNSPECIFIED") -> dict:
+              direction: str = "UNSPECIFIED", *, evidence_jpeg: bytes | None = None) -> dict:
     if direction not in ("ENTRY", "EXIT", "UNSPECIFIED"):
         raise ValueError("Invalid camera direction")
-    # One short transaction: a current allowlist read and audit insert are consistent.
+    crop_name = None
+    crop_status = "DISABLED"
+    if source_kind=="CAMERA" and evidence.enabled():
+        crop_status = "MISSING"
+        if evidence_jpeg:
+            try:
+                crop_name = evidence.save(DB_PATH,evidence_jpeg)
+                crop_status = "SAVED"
+            except (OSError,ValueError):
+                crop_status = "WRITE_FAILED"
+    try:
+        with db() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            record = conn.execute("SELECT * FROM vehicles WHERE plate=?", (plate,)).fetchone()
+            result = _decision_from_record(record, zone)
+            cursor = conn.execute(
+                """INSERT INTO events(plate,camera_id,zone,direction,decision,confidence,source_kind,occurred_at,crop_name,crop_status)
+                   VALUES(?,?,?,?,?,?,?,?,?,?)""",
+                (plate, camera_id, zone, direction, result, round(float(confidence), 4), source_kind, utcnow(),crop_name,crop_status),
+            )
+            row = conn.execute("SELECT * FROM events WHERE id=?", (cursor.lastrowid,)).fetchone()
+        return public_event(row)
+    except Exception:
+        if crop_name:
+            evidence.remove(DB_PATH,crop_name)
+        raise
+
+
+def crop_cutoff(now=None):
+    now=now or datetime.now(timezone.utc)
+    return (now-timedelta(days=evidence.retention_days())).isoformat(timespec="seconds")
+
+
+def public_event(row):
+    row=dict(row)
+    name=row.pop("crop_name",None)
+    row["has_crop"]=bool(name and row["occurred_at"]>=crop_cutoff())
+    return row
+
+
+def purge_crops():
+    cutoff=crop_cutoff()
     with db() as conn:
         conn.execute("BEGIN IMMEDIATE")
-        record = conn.execute("SELECT * FROM vehicles WHERE plate=?", (plate,)).fetchone()
-        result = _decision_from_record(record, zone)
-        cursor = conn.execute(
-            """INSERT INTO events(plate,camera_id,zone,direction,decision,confidence,source_kind,occurred_at)
-               VALUES(?,?,?,?,?,?,?,?)""",
-            (plate, camera_id, zone, direction, result, round(float(confidence), 4), source_kind, utcnow()),
-        )
-        row = conn.execute("SELECT * FROM events WHERE id=?", (cursor.lastrowid,)).fetchone()
-        return dict(row)
+        rows=conn.execute("SELECT id,crop_name FROM events WHERE crop_name IS NOT NULL AND occurred_at<?",(cutoff,)).fetchall()
+        for row in rows:
+            evidence.remove(DB_PATH,row["crop_name"])
+            conn.execute("UPDATE events SET crop_name=NULL,crop_status='EXPIRED' WHERE id=?",(row["id"],))
+        return len(rows)
 
 
 def event_retention_cutoff(now=None):
@@ -208,5 +250,8 @@ def purge_old_events() -> int:
     if cutoff is None:
         return 0
     with db() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        for row in conn.execute("SELECT crop_name FROM events WHERE occurred_at < ? AND crop_name IS NOT NULL",(cutoff,)):
+            evidence.remove(DB_PATH,row["crop_name"])
         cursor = conn.execute("DELETE FROM events WHERE occurred_at < ?", (cutoff,))
         return cursor.rowcount

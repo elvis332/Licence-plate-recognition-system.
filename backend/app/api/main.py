@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import asyncio
 import os
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -41,14 +42,29 @@ async def lifespan(app: FastAPI):
     sessions.clear()
     login_attempts.clear()
     storage.purge_old_events()
+    storage.purge_crops()
     if hasattr(recognizer, 'reset'):
         recognizer.reset()
     for camera in storage.rows("SELECT * FROM cameras WHERE enabled=1"):
         cameras.restart(camera=camera)
+    async def retention_loop():
+        while True:
+            await asyncio.sleep(3600)
+            try:
+                await asyncio.to_thread(storage.purge_crops)
+                await asyncio.to_thread(storage.purge_old_events)
+            except Exception:
+                logger.error("RETENTION_CLEANUP_FAILED")
+    cleanup_task=asyncio.create_task(retention_loop())
     logger.info('SERVICE_STARTED mode=OBSERVE_ONLY')
     try:
         yield
     finally:
+        cleanup_task.cancel()
+        try:
+            await cleanup_task
+        except asyncio.CancelledError:
+            pass
         cameras.shutdown()
         if hasattr(recognizer, 'close'):
             recognizer.close()

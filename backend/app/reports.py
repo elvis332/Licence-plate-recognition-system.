@@ -38,7 +38,7 @@ def event_query(plate="", zone=None, direction=None, decision=None, source_kind=
         rows = conn.execute("SELECT events.*, cameras.name AS camera_name FROM events "
             "LEFT JOIN cameras ON events.camera_id=cameras.id"+where+
             " ORDER BY events.id DESC LIMIT ? OFFSET ?", [*args,limit,offset]).fetchall()
-    return {"total":total,"items":[dict(r) for r in rows],"limit":limit,"offset":offset}
+    return {"total":total,"items":[storage.public_event(r) for r in rows],"limit":limit,"offset":offset}
 
 def workbook(rows):
     import xlsxwriter
