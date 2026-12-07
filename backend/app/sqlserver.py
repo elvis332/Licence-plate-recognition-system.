@@ -187,3 +187,19 @@ class SQLServerRepository:
             return self._records(cur.execute("""SELECT TOP (?) id,camera_id,plate,direction,decision,confidence,
                 CONVERT(varchar(40),occurred_at,127) AS occurred_at,crop_status
                 FROM dbo.events ORDER BY id DESC""",max(1,min(int(limit),200))))
+
+    def list_schedules(self,actor):
+        with self.transaction() as cur:
+            if not cur.execute("SELECT role FROM dbo.lpr_permissions WHERE ems_user_id=?",actor).fetchone():
+                raise PermissionError("LPR permission required")
+            return self._records(cur.execute("SELECT lane_id,settings FROM dbo.lane_schedules ORDER BY lane_id"))
+
+    def list_permissions(self,actor):
+        with self.transaction() as cur:
+            self._require_admin(cur,actor)
+            return self._records(cur.execute("SELECT ems_user_id,role,assigned_by,CONVERT(varchar(40),assigned_at,127) AS assigned_at FROM dbo.lpr_permissions ORDER BY ems_user_id"))
+
+    def audit_history(self,actor,limit=100):
+        with self.transaction() as cur:
+            self._require_admin(cur,actor)
+            return self._records(cur.execute("SELECT TOP (?) id,actor_ems_user_id,action,target,CONVERT(varchar(40),occurred_at,127) AS occurred_at FROM dbo.audit_log ORDER BY id DESC",max(1,min(int(limit),200))))
