@@ -14,7 +14,7 @@ from .recognition import RecognitionUnavailable, Recognizer
 PREVIEW_INTERVAL = .2
 ANALYSIS_INTERVAL = 1.0
 RECEIVE_STALE = 3.0
-RESULT_MAX_AGE = 5.0
+RESULT_MAX_AGE = 15.0  # Observation-only; never a gate authorization deadline.
 
 
 @dataclass
@@ -41,6 +41,9 @@ class CameraWorker:
     _ocr_ms: float | None = None
     _ocr_error: str | None = None
     _ocr_skipped: int = 0
+    _ocr_outcome: str = "NOT_TESTED"
+    _ocr_matches: list = field(default_factory=list)
+    _ocr_expired: int = 0
 
     def start(self):
         if self._threads:
@@ -69,6 +72,8 @@ class CameraWorker:
             self._fps = None
             self._ocr_ms = None
             self._ocr_error = None
+            self._ocr_outcome = "STREAM_RESET"
+            self._ocr_matches = []
             self.status = status
             self.last_error_code = error
             if error:
@@ -176,7 +181,8 @@ class CameraWorker:
             start = time.monotonic()
             error = None
             try:
-                matches = self.recognizer.recognize(frame)
+                recognize = getattr(self.recognizer, "recognize_live", self.recognizer.recognize)
+                matches = recognize(frame)
             except RecognitionUnavailable:
                 matches, error = [], "OCR_UNAVAILABLE"
             except Exception:
@@ -187,10 +193,21 @@ class CameraWorker:
                 if valid:
                     self._ocr_ms = round((end - start) * 1000, 1)
                     self._ocr_error = error
-                    valid = (self.last_frame_monotonic is not None
-                             and end - self.last_frame_monotonic <= RECEIVE_STALE
-                             and end - received <= RESULT_MAX_AGE)
+                    self._ocr_matches = [{"plate": m.plate, "confidence": round(float(m.confidence), 3)}
+                                         for m in matches[:5]]
+                    if error:
+                        self._ocr_outcome = error
+                    elif end - received > RESULT_MAX_AGE:
+                        self._ocr_expired += 1
+                        self._ocr_outcome = "RESULT_EXPIRED"
+                        valid = False
+                    elif self.last_frame_monotonic is None or end - self.last_frame_monotonic > RECEIVE_STALE:
+                        self._ocr_outcome = "STREAM_STALE"
+                        valid = False
+                    else:
+                        self._ocr_outcome = "WAITING_CONFIRMATION" if matches else "NO_PLATE"
             if valid and not error:
+                outcome = "WAITING_CONFIRMATION" if matches else "NO_PLATE"
                 for match in matches:
                     if self.stop_event.is_set() or generation != self._generation:
                         break
@@ -203,10 +220,17 @@ class CameraWorker:
                                           self.camera.get("direction", "UNSPECIFIED"),
                                           self.camera["id"], match.confidence)
                             logged[match.plate] = end
+                            outcome = "RECORDED"
                         except Exception:
                             with self._lock:
                                 if generation == self._generation:
                                     self._ocr_error = "EVENT_WRITE_FAILED"
+                                    outcome = "EVENT_WRITE_FAILED"
+                    elif count >= 2 and outcome not in ("RECORDED", "EVENT_WRITE_FAILED"):
+                        outcome = "DUPLICATE_COOLDOWN"
+                with self._lock:
+                    if generation == self._generation and not self.stop_event.is_set():
+                        self._ocr_outcome = outcome
                 confirmed = {p: v for p, v in confirmed.items() if end - v[1] <= 90}
                 logged = {p: v for p, v in logged.items() if end - v <= 60}
             else:
@@ -232,7 +256,8 @@ class CameraWorker:
                     frames_received=self.frames_received, reconnect_count=self.reconnect_count,
                     last_error_code=self.last_error_code or self._ocr_error,
                     capture_fps=self._fps, ocr_inference_ms=self._ocr_ms,
-                    ocr_frames_skipped=self._ocr_skipped)
+                    ocr_frames_skipped=self._ocr_skipped, ocr_outcome=self._ocr_outcome,
+                    ocr_matches=list(self._ocr_matches), ocr_expired_results=self._ocr_expired)
 
     def info(self):
         with self._lock:
@@ -285,7 +310,8 @@ class CameraManager:
                     "frame_height": None, "frames_received": 0,
                     "reconnect_count": 0, "last_error_code": None,
                     "capture_fps": None, "ocr_inference_ms": None,
-                    "preview_age_seconds": None, "ocr_frames_skipped": 0}
+                    "preview_age_seconds": None, "ocr_frames_skipped": 0,
+                    "ocr_outcome": "NOT_TESTED", "ocr_matches": [], "ocr_expired_results": 0}
         return worker.info()
 
     def jpeg(self, camera_id: int) -> bytes | None:

@@ -1,6 +1,8 @@
 """CPU-first OCR on ordinary camera frames. No fabricated plate detections."""
 from __future__ import annotations
 
+import os
+import math
 import re
 import threading
 from datetime import datetime, timezone
@@ -68,13 +70,19 @@ class Recognizer:
         return self._engine
 
     @staticmethod
-    def _crops(frame):
-        """Whole frame plus likely plate-shaped rectangles (no model training needed)."""
+    def _crops(frame, max_candidates=5, proposal_width=None):
+        """Whole input plus plate proposals; live mode finds contours on a smaller image."""
         yield frame
         height, width = frame.shape[:2]
         if width < 120 or height < 80:
             return
-        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        proposal = frame
+        if proposal_width and width > proposal_width:
+            proposal = cv2.resize(frame, (proposal_width, max(1, round(height * proposal_width / width))),
+                                  interpolation=cv2.INTER_AREA)
+        ph, pw = proposal.shape[:2]
+        sx, sy = pw / width, ph / height
+        gray = cv2.cvtColor(proposal, cv2.COLOR_BGR2GRAY)
         gray = cv2.bilateralFilter(gray, 7, 55, 55)
         edges = cv2.Canny(gray, 80, 180)
         kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (9, 3))
@@ -84,21 +92,39 @@ class Recognizer:
         for contour in contours:
             x, y, w, h = cv2.boundingRect(contour)
             ratio = w / max(h, 1)
-            if 2.0 <= ratio <= 6.3 and w >= 95 and h >= 22 and w < width * .8:
+            if 2.0 <= ratio <= 6.3 and w >= max(12, 95 * sx) and h >= max(4, 22 * sy) and w < pw * .8:
                 ranked.append((w * h, x, y, w, h))
-        for _, x, y, w, h in sorted(ranked, reverse=True)[:5]:
+        for _, x, y, w, h in sorted(ranked, reverse=True)[:max_candidates]:
+            right, bottom = math.ceil((x + w) / sx), math.ceil((y + h) / sy)
+            x, y = int(x / sx), int(y / sy)
+            w, h = right - x, bottom - y
             px, py = max(5, int(w * .08)), max(5, int(h * .20))
             yield frame[max(0, y - py):min(height, y + h + py),
                         max(0, x - px):min(width, x + w + px)]
 
-    def recognize(self, frame) -> list[PlateMatch]:
+    def recognize_live(self, frame) -> list[PlateMatch]:
+        """Limit proposal work, retaining original pixels for OCR and optional bench ROI."""
+        roi = os.getenv("LPR_LIVE_ROI", "").strip()
+        if roi:
+            coords = tuple(float(v.strip()) for v in roi.split(","))
+            if len(coords) != 4 or not all(math.isfinite(v) for v in coords):
+                raise RecognitionError("INVALID_LIVE_ROI")
+            x1, y1, x2, y2 = coords
+            if not (0 <= x1 < x2 <= 1 and 0 <= y1 < y2 <= 1):
+                raise RecognitionError("INVALID_LIVE_ROI")
+            height, width = frame.shape[:2]
+            frame = frame[int(y1 * height):math.ceil(y2 * height),
+                          int(x1 * width):math.ceil(x2 * width)]
+        return self.recognize(frame, max_candidates=3, proposal_width=1600)
+
+    def recognize(self, frame, *, max_candidates=5, proposal_width=None) -> list[PlateMatch]:
         if frame is None or getattr(frame, "size", 0) == 0:
             return []
         found: dict[str, float] = {}
         # The engine is not guaranteed to be re-entrant with multiple camera threads.
         with self._lock:
             engine = self._get_engine()
-            for crop in self._crops(frame):
+            for crop in self._crops(frame, max_candidates=max_candidates, proposal_width=proposal_width):
                 try:
                     # RapidOCR 3.x accepts OpenCV's BGR numpy array directly.
                     result = engine(crop)
