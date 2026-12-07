@@ -227,3 +227,24 @@ def test_project_database_path_has_stable_root():
     from backend.app import storage
     assert storage.PROJECT_ROOT == Path(storage.__file__).resolve().parents[2]
     assert storage.DB_PATH.is_absolute()
+
+def test_fast_event_feed_is_authenticated_and_reads_without_purge(monkeypatch):
+    with TestClient(app) as client:
+        assert client.get("/api/events/live").status_code == 401
+        client.post("/api/login", json={"password": "A-unique-test-password-for-CI"})
+        storage.execute("INSERT INTO vehicles (plate,owner,zones,active,created_at) VALUES(?,?,?,?,?)",
+                        ("ABC1234", "Bench", "B1", 1, storage.utcnow()))
+        event = storage.log_event("ABC1234", "B1", .95)
+        assert event["decision"] == "AUTHORIZED"
+        old = (datetime.now(timezone.utc) - timedelta(days=45)).isoformat(timespec="seconds")
+        storage.execute("INSERT INTO events(plate,zone,decision,confidence,source_kind,occurred_at) VALUES(?,?,?,?,?,?)",
+                        ("OLD1234", "B1", "DENIED", .9, "TEST", old))
+        def must_not_purge():
+            raise AssertionError("live poll must not write")
+        monkeypatch.setattr(storage, "purge_old_events", must_not_purge)
+        response = client.get("/api/events/live")
+        assert response.status_code == 200
+        assert [row["plate"] for row in response.json()] == ["ABC1234"]
+        assert len(storage.rows("SELECT * FROM events")) == 2
+        storage.execute("UPDATE vehicles SET active=0 WHERE plate=?", ("ABC1234",))
+        assert storage.log_event("ABC1234", "B1", .95)["decision"] == "DENIED"

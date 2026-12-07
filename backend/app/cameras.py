@@ -12,7 +12,7 @@ import cv2
 from .recognition import RecognitionUnavailable, Recognizer
 
 PREVIEW_INTERVAL = .2
-ANALYSIS_INTERVAL = 1.0
+ANALYSIS_INTERVAL = .10  # Latest distinct frame; actual throughput limited by OCR.
 RECEIVE_STALE = 3.0
 RESULT_MAX_AGE = 15.0  # Observation-only; never a gate authorization deadline.
 
@@ -44,6 +44,8 @@ class CameraWorker:
     _ocr_outcome: str = "NOT_TESTED"
     _ocr_matches: list = field(default_factory=list)
     _ocr_expired: int = 0
+    _record_ms: float | None = None
+    _db_write_ms: float | None = None
 
     def start(self):
         if self._threads:
@@ -211,15 +213,25 @@ class CameraWorker:
                 for match in matches:
                     if self.stop_event.is_set() or generation != self._generation:
                         break
-                    count, previous = confirmed.get(match.plate, (0, 0.0))
-                    count = count + 1 if received - previous <= 12 else 1
-                    confirmed[match.plate] = (count, received)
+                    count, previous, first = confirmed.get(match.plate, (0, 0.0, received))
+                    if count and received - previous <= 12:
+                        count += 1
+                    else:
+                        count, first = 1, received
+                    confirmed[match.plate] = (count, received, first)
                     if count >= 2 and end - logged.get(match.plate, -1e10) >= 60:
                         try:
+                            write_start = time.monotonic()
                             self.on_match(match.plate, self.camera["zone"],
                                           self.camera.get("direction", "UNSPECIFIED"),
                                           self.camera["id"], match.confidence)
-                            logged[match.plate] = end
+                            committed = time.monotonic()
+                            logged[match.plate] = committed
+                            # Local receive-to-commit includes both observations, not camera transport.
+                            with self._lock:
+                                if generation == self._generation:
+                                    self._record_ms = round((committed - first) * 1000, 1)
+                                    self._db_write_ms = round((committed - write_start) * 1000, 1)
                             outcome = "RECORDED"
                         except Exception:
                             with self._lock:
@@ -257,7 +269,8 @@ class CameraWorker:
                     last_error_code=self.last_error_code or self._ocr_error,
                     capture_fps=self._fps, ocr_inference_ms=self._ocr_ms,
                     ocr_frames_skipped=self._ocr_skipped, ocr_outcome=self._ocr_outcome,
-                    ocr_matches=list(self._ocr_matches), ocr_expired_results=self._ocr_expired)
+                    ocr_matches=list(self._ocr_matches), ocr_expired_results=self._ocr_expired,
+                    last_record_ms=self._record_ms, last_db_write_ms=self._db_write_ms)
 
     def info(self):
         with self._lock:
@@ -311,7 +324,8 @@ class CameraManager:
                     "reconnect_count": 0, "last_error_code": None,
                     "capture_fps": None, "ocr_inference_ms": None,
                     "preview_age_seconds": None, "ocr_frames_skipped": 0,
-                    "ocr_outcome": "NOT_TESTED", "ocr_matches": [], "ocr_expired_results": 0}
+                    "ocr_outcome": "NOT_TESTED", "ocr_matches": [], "ocr_expired_results": 0,
+                    "last_record_ms": None, "last_db_write_ms": None}
         return worker.info()
 
     def jpeg(self, camera_id: int) -> bytes | None:

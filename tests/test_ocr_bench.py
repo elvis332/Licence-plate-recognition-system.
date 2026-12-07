@@ -46,6 +46,7 @@ def test_live_roi_keeps_original_pixels_and_limits_proposals(monkeypatch):
     image = np.zeros((100, 200, 3), dtype=np.uint8)
     image[25:75, 50:150] = 77
     monkeypatch.setenv("LPR_LIVE_ROI", ".25,.25,.75,.75")
+    monkeypatch.setenv("LPR_LIVE_PROFILE", "detail")
     def fake_recognize(frame, **kwargs):
         assert frame.shape == (50, 100, 3)
         assert np.all(frame == 77)
@@ -56,3 +57,40 @@ def test_live_roi_keeps_original_pixels_and_limits_proposals(monkeypatch):
     monkeypatch.setenv("LPR_LIVE_ROI", "0,0,2,1")
     with pytest.raises(RecognitionError, match="INVALID_LIVE_ROI"):
         recognizer.recognize_live(image)
+
+def test_fast_profile_stops_after_valid_first_pass(monkeypatch):
+    recognizer = Recognizer()
+    image = np.zeros((1200, 2400, 3), dtype=np.uint8)
+    monkeypatch.delenv("LPR_LIVE_ROI", raising=False)
+    monkeypatch.setenv("LPR_LIVE_PROFILE", "fast")
+    monkeypatch.setenv("LPR_LIVE_FAST_EDGE", "1280")
+    calls = []
+    def fake_recognize(frame, **kwargs):
+        calls.append((frame.shape, kwargs))
+        return [PlateMatch("ABC1234", .95)]
+    monkeypatch.setattr(recognizer, "recognize", fake_recognize)
+    assert recognizer.recognize_live(image)[0].plate == "ABC1234"
+    assert calls == [((640, 1280, 3), {"max_candidates": 0})]
+
+
+def test_fast_profile_uses_one_native_crop_on_miss(monkeypatch):
+    recognizer = Recognizer()
+    image = np.zeros((1200, 2400, 3), dtype=np.uint8)
+    native = image[:90, :300]
+    monkeypatch.delenv("LPR_LIVE_ROI", raising=False)
+    monkeypatch.setenv("LPR_LIVE_PROFILE", "fast")
+    monkeypatch.setenv("LPR_LIVE_FAST_EDGE", "1280")
+    monkeypatch.setattr(recognizer, "_crops", lambda frame, **kw: iter([frame, native]))
+    calls = []
+    def fake_recognize(frame, **kwargs):
+        calls.append(frame.shape)
+        return [] if len(calls) == 1 else [PlateMatch("DEF9012", .93)]
+    monkeypatch.setattr(recognizer, "recognize", fake_recognize)
+    assert recognizer.recognize_live(image)[0].plate == "DEF9012"
+    assert calls == [(640, 1280, 3), (90, 300, 3)]
+
+
+def test_no_candidate_proposals_for_fast_pass():
+    image = np.zeros((100, 200, 3), dtype=np.uint8)
+    crops = list(Recognizer._crops(image, max_candidates=0))
+    assert len(crops) == 1 and crops[0] is image

@@ -82,7 +82,7 @@ async def add_security_headers(request: Request, call_next):
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "no-referrer"
     response.headers["Content-Security-Policy"] = (
-        "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; "
+        "default-src 'self'; img-src 'self' data: blob:; style-src 'self'; script-src 'self'; "
         "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
     )
     if request.url.path.startswith("/api/"):
@@ -304,6 +304,18 @@ def list_events(limit: int = 75, session=Depends(require_auth)):
         "SELECT events.*, cameras.name AS camera_name FROM events "
         "LEFT JOIN cameras ON events.camera_id=cameras.id ORDER BY events.id DESC LIMIT ?",
         (max(1, min(limit, 200)),),
+    )
+
+
+@app.get("/api/events/live")
+def live_events(limit: int = 200, session=Depends(require_auth)):
+    """Read-only fast poll: no retention DELETE or permission-cache shortcut."""
+    retention = max(1, min(int(os.getenv("LPR_RETENTION_DAYS", "30")), 365))
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=retention)).isoformat(timespec="seconds")
+    return storage.rows(
+        "SELECT events.*, cameras.name AS camera_name FROM events "
+        "LEFT JOIN cameras ON events.camera_id=cameras.id WHERE events.occurred_at>=? "
+        "ORDER BY events.id DESC LIMIT ?", (cutoff, max(1, min(limit, 200))),
     )
 
 

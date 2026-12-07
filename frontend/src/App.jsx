@@ -58,7 +58,7 @@ const text = {
   chooseImage:['Choose photo','選擇照片'], runOCR:['Analyze image','辨識照片'],
   matches:['Recognized plates','辨識結果'], noMatch:['No supported plate detected','未偵測到支援格式的車牌'],
   status:['Status','狀態'], resolution:['Resolution','解析度'], reconnects:['Reconnects','重新連線次數'],
-  lastFrame:['Last frame','最後畫面'], frameAge:['Receive age (not end-to-end)','接收時間差（非端到端延遲）'], captureFPS:['Capture FPS','擷取 FPS'], ocrMS:['OCR time','辨識耗時'], ocrOutcome:['OCR result','辨識結果'], ocrMatches:['Detected plates (confidence)','辨識車牌（信心值）'], ocrExpired:['Expired results','逾時結果'], previewAge:['Preview receive age','預覽接收時間差'], enabled:['Enabled','啟用'],
+  lastFrame:['Last frame','最後畫面'], frameAge:['Receive age (not end-to-end)','接收時間差（非端到端延遲）'], captureFPS:['Capture FPS','擷取 FPS'], ocrMS:['OCR time','辨識耗時'], ocrOutcome:['OCR result','辨識結果'], ocrMatches:['Detected plates (confidence)','辨識車牌（信心值）'], ocrExpired:['Expired results','逾時結果'], recordMS:['First detection to commit','首次辨識至寫入'], dbMS:['DB commit time','資料庫寫入耗時'], previewAge:['Preview receive age','預覽接收時間差'], enabled:['Enabled','啟用'],
   cameraOffline:['Awaiting camera connection','等待攝影機連線'], refresh:['Refresh','重新整理'],
   systemReady:['Access application','門禁管理系統'], operational:['Service responding','服務正常'],
   ocrStatus:['OCR availability','辨識引擎狀態'], installed:['Installed','已安裝'], notInstalled:['Not installed','尚未安裝'],
@@ -94,12 +94,12 @@ const zoneLabel = (z,lang) => z==='B1' ? t('b1',lang) : z==='FRONT' ? t('front',
 const dirLabel = (d,lang) => t(d==='ENTRY'?'entry':d==='EXIT'?'exit':'unassigned',lang)
 const statusColors = {LIVE:'good',VIDEO_ONLY:'warn',STALE:'warn',CONNECTING:'warn',RECONNECTING:'warn',OCR_ERROR:'bad',OFFLINE:'bad',DISABLED:'muted'}
 
-async function request(path,{method='GET',body,csrf='',isForm=false}={}){
+async function request(path,{method='GET',body,csrf='',isForm=false,signal}={}){
   const headers={}
   if(method!=='GET'&&csrf)headers['x-csrf-token']=csrf
   if(body&&!isForm)headers['Content-Type']='application/json'
   const response=await fetch('/api/'+path,{
-    method,credentials:'same-origin',headers,
+    method,credentials:'same-origin',headers,signal,cache:'no-store',
     ...(body?{body:isForm?body:JSON.stringify(body)}:{})
   })
   let data
@@ -215,6 +215,7 @@ export default function App(){
   const [loginError,setLoginError]=useState('')
   const [data,setData]=useState({overview:{},vehicles:[],cameras:[],events:[],accessPoints:[]})
   const [lastUpdate,setLastUpdate]=useState(null)
+  const [eventFeedError,setEventFeedError]=useState(false)
   const [error,setError]=useState('')
   const [modal,setModal]=useState(null)
   const [form,setForm]=useState(initialVehicle)
@@ -229,14 +230,39 @@ export default function App(){
   const load=useCallback(async()=>{
     if(!session)return
     try{
-      const [overview,vehicles,cameras,events,accessPoints]=await Promise.all([
-        request('overview'),request('vehicles'),request('cameras'),request('events?limit=200'),request('access-points')
+      const [overview,vehicles,cameras,accessPoints]=await Promise.all([
+        request('overview'),request('vehicles'),request('cameras'),request('access-points')
       ])
-      setData({overview,vehicles,cameras,events,accessPoints});setLastUpdate(new Date());setError('')
+      setData(prev=>({...prev,overview,vehicles,cameras,accessPoints}));setLastUpdate(new Date());setError('')
     }catch(e){setError(e.message);if(e.status===401||e.status===403)setSession(null)}
   },[session])
   useEffect(()=>{request('me').then(setSession).catch(e=>{setSession(null);setLoginError('')})},[])
   useEffect(()=>{if(!session)return;load();const timer=setInterval(load,10000);return()=>clearInterval(timer)},[load,session])
+  // Fast event refresh is separate from the heavier inventory/overview refresh.
+  // At most one event request in flight; abort on timeout, page change or logout.
+  useEffect(()=>{
+    if(!session){setData(prev=>({...prev,events:[]}));setEventFeedError(false);return}
+    if(!['overview','activity'].includes(page))return
+    let active=true, timer, controller
+    async function refreshEvents(){
+      controller=new AbortController()
+      const timeout=setTimeout(()=>controller.abort(),2000)
+      try{
+        const events=await request('events/live?limit=200',{signal:controller.signal})
+        if(active){setData(prev=>({...prev,events}));setEventFeedError(false)}
+      }catch(e){
+        if(active){
+          setEventFeedError(true)
+          if(e.status===401||e.status===403)setSession(null)
+        }
+      }finally{
+        clearTimeout(timeout)
+        if(active)timer=setTimeout(refreshEvents,250)
+      }
+    }
+    refreshEvents()
+    return ()=>{active=false;clearTimeout(timer);controller?.abort()}
+  },[session,page])
   const authorized=useMemo(()=>data.vehicles.filter(v=>v.active),[data.vehicles])
   const filteredVehicles=useMemo(()=>data.vehicles.filter(v=>[v.plate,v.owner].some(x=>String(x||'').toLowerCase().includes(search.toLowerCase()))),[data.vehicles,search])
   const liveCameras=data.cameras.filter(c=>['LIVE','VIDEO_ONLY'].includes(c.status)).length
@@ -312,7 +338,7 @@ export default function App(){
             <div className="gate-detail"><div><p className="gate-small">{t(i?'front':'b1',lang).toUpperCase()}</p><h3>{t(i?'barrier':'shutter',lang)}</h3></div><Tag tone="warn" icon={LockKeyhole}>{t('disconnected',lang)}</Tag></div>
             <div className="gate-meta"><span><Camera size={14}/>{cameras.filter(c=>c.zone===z).length} {t('cameras',lang)}</span><span><ShieldCheck size={14}/>{t('observe',lang)}</span></div>
           </article>)}</div>
-          <section className="panel recent-panel"><div className="panel-header"><div><h2>{t('recent',lang)}</h2><p>{t('recentHint',lang)}</p></div><button className="text-button" onClick={()=>navigate('activity')}>{t('viewAll',lang)} <ArrowRight size={15}/></button></div><EventTable events={events.slice(0,6)} lang={lang}/></section>
+          <section className="panel recent-panel"><div className="panel-header"><div><h2>{t('recent',lang)}</h2><p>{t('recentHint',lang)}</p></div><button className="text-button" onClick={()=>navigate('activity')}>{t('viewAll',lang)} <ArrowRight size={15}/></button></div>{eventFeedError&&<p role="status">{lang==='en'?'Live event feed delayed':'即時通行紀錄延遲'}</p>}<EventTable events={events.slice(0,6)} lang={lang}/></section>
         </>}
         {page==='cameras'&&<>
           <div className="section-heading tight"><div><h2>{t('camerasConfigured',lang)}</h2><p>{cameras.length} {t('cameras',lang).toLowerCase()} · {liveCameras} {t('operational',lang).toLowerCase()}</p></div><Tag tone="warn" icon={Info}>{t('observe',lang)}</Tag></div>
@@ -326,13 +352,13 @@ export default function App(){
           <section className="panel table-panel"><div className="panel-header vehicle-toolbar"><div><h2>{t('vehicles',lang)}</h2><p>{data.vehicles.length} {t('vehicles',lang).toLowerCase()} · {authorized.length} {t('active',lang).toLowerCase()}</p></div><label className="search-field"><Search size={17}/><input aria-label={t('search',lang)} placeholder={t('search',lang)} value={search} onChange={e=>setSearch(e.target.value)}/></label></div>
             {filteredVehicles.length?<div className="table-scroll"><table className="data-table vehicles-table"><thead><tr><th>{t('plate',lang)}</th><th>{t('name',lang)}</th><th>{t('zones',lang)}</th><th>{t('expiration',lang)}</th><th>{t('status',lang)}</th><th/></tr></thead><tbody>{filteredVehicles.map(v=><tr key={v.id}><td><span className="plate-chip">{v.plate}</span></td><td>{v.owner||'—'}</td><td>{zoneLabel(v.zones,lang)}</td><td className="nowrap">{v.expires_on||'—'}</td><td><Tag tone={v.active?'good':'muted'}>{t(v.active?'active':'inactive',lang)}</Tag></td><td><div className="table-actions"><button className="icon-button" title={t('edit',lang)} onClick={()=>{setForm({...v,expires_on:v.expires_on||''});setModal({type:'vehicle',id:v.id})}}><Pencil size={16}/></button><button className="icon-button danger-hover" title={t('remove',lang)} onClick={()=>delVehicle(v)}><Trash2 size={16}/></button></div></td></tr>)}</tbody></table></div>:<Empty icon={CarFront} title={t('noVehicles',lang)} description={t('noVehiclesDesc',lang)} action={<button className="button primary" onClick={()=>{setForm(initialVehicle);setModal({type:'vehicle'})}}><Plus size={17}/>{t('addVehicle',lang)}</button>}/>}</section>
         </>}
-        {page==='activity'&&<section className="panel recent-panel"><div className="panel-header"><div><h2>{t('activity',lang)}</h2><p>{t('activityDesc',lang)} · {events.length}</p></div><button className="button secondary small" onClick={load}><RefreshCw size={15}/>{t('refresh',lang)}</button></div><EventTable events={events} lang={lang}/></section>}
+        {page==='activity'&&<section className="panel recent-panel"><div className="panel-header"><div><h2>{t('activity',lang)}</h2><p>{t('activityDesc',lang)} · {events.length}</p></div><button className="button secondary small" onClick={load}><RefreshCw size={15}/>{t('refresh',lang)}</button></div>{eventFeedError&&<p role="status">{lang==='en'?'Live event feed delayed':'即時通行紀錄延遲'}</p>}<EventTable events={events} lang={lang}/></section>}
         {page==='system'&&<>
           <div className="system-grid"><section className="panel system-card"><span className="system-icon tone-blue"><Server size={22}/></span><h3>{t('systemReady',lang)}</h3><Tag tone="good" icon={CheckCircle2}>{t('operational',lang)}</Tag><p>{t('local',lang)} · FastAPI</p></section>
             <section className="panel system-card"><span className="system-icon tone-purple"><ScanLine size={22}/></span><h3>{t('ocrStatus',lang)}</h3><Tag tone={overview.ocr_status==='OK'?'good':'warn'} icon={overview.ocr_status==='OK'?CheckCircle2:CircleAlert}>{t(overview.ocr_status==='OK'?'ocrReady':overview.ocr_status==='ERROR'?'ocrFailed':overview.ocr_installed?'ocrNotTested':'notInstalled',lang)}</Tag><p>RapidOCR / ONNX Runtime</p></section>
             <section className="panel system-card"><span className="system-icon tone-orange"><LockKeyhole size={22}/></span><h3>{t('integration',lang)}</h3><Tag tone="warn">{t('disconnected',lang)}</Tag><p>{t('noHardware',lang)}</p></section></div>
           <section className="panel"><div className="panel-header"><div><h2>{t('camerasConfigured',lang)}</h2><p>{t('systemDesc',lang)}</p></div><button onClick={load} className="button secondary small"><RefreshCw size={15}/>{t('refresh',lang)}</button></div>
-            <div className="table-scroll"><table className="data-table"><thead><tr><th>{t('cameraName',lang)}</th><th>{t('status',lang)}</th><th>{t('resolution',lang)}</th><th>{t('frameAge',lang)}</th><th>{t('captureFPS',lang)}</th><th>{t('ocrMS',lang)}</th><th>{t('ocrOutcome',lang)}</th><th>{t('ocrMatches',lang)}</th><th>{t('ocrExpired',lang)}</th><th>{t('previewAge',lang)}</th><th>{t('reconnects',lang)}</th><th>{t('lastFrame',lang)}</th></tr></thead><tbody>{cameras.length?cameras.map(c=><tr key={c.id}><td>{c.name}</td><td><Tag tone={statusColors[c.status]||'muted'}>{c.status||'—'}</Tag></td><td>{c.frame_width?c.frame_width+'×'+c.frame_height:'—'}</td><td>{c.frame_age_seconds!=null?c.frame_age_seconds+'s':'—'}</td><td>{c.capture_fps??'—'}</td><td>{c.ocr_inference_ms!=null?c.ocr_inference_ms+' ms':'—'}</td><td>{c.ocr_outcome||'—'}</td><td>{c.ocr_matches?.length?c.ocr_matches.map(m=>m.plate+' ('+Math.round(m.confidence*100)+'%)').join(', '):'—'}</td><td>{c.ocr_expired_results??0}</td><td>{c.preview_age_seconds!=null?c.preview_age_seconds+'s':'—'}</td><td>{c.reconnect_count||0}</td><td>{dateDisplay(c.last_seen,lang)}</td></tr>):<tr><td colSpan="12"><Empty icon={Camera} title={t('noCameras',lang)} description={t('noCamerasDesc',lang)}/></td></tr>}</tbody></table></div>
+            <div className="table-scroll"><table className="data-table"><thead><tr><th>{t('cameraName',lang)}</th><th>{t('status',lang)}</th><th>{t('resolution',lang)}</th><th>{t('frameAge',lang)}</th><th>{t('captureFPS',lang)}</th><th>{t('ocrMS',lang)}</th><th>{t('ocrOutcome',lang)}</th><th>{t('ocrMatches',lang)}</th><th>{t('ocrExpired',lang)}</th><th>{t('recordMS',lang)}</th><th>{t('dbMS',lang)}</th><th>{t('previewAge',lang)}</th><th>{t('reconnects',lang)}</th><th>{t('lastFrame',lang)}</th></tr></thead><tbody>{cameras.length?cameras.map(c=><tr key={c.id}><td>{c.name}</td><td><Tag tone={statusColors[c.status]||'muted'}>{c.status||'—'}</Tag></td><td>{c.frame_width?c.frame_width+'×'+c.frame_height:'—'}</td><td>{c.frame_age_seconds!=null?c.frame_age_seconds+'s':'—'}</td><td>{c.capture_fps??'—'}</td><td>{c.ocr_inference_ms!=null?c.ocr_inference_ms+' ms':'—'}</td><td>{c.ocr_outcome||'—'}</td><td>{c.ocr_matches?.length?c.ocr_matches.map(m=>m.plate+' ('+Math.round(m.confidence*100)+'%)').join(', '):'—'}</td><td>{c.ocr_expired_results??0}</td><td>{c.last_record_ms!=null?c.last_record_ms+' ms':'—'}</td><td>{c.last_db_write_ms!=null?c.last_db_write_ms+' ms':'—'}</td><td>{c.preview_age_seconds!=null?c.preview_age_seconds+'s':'—'}</td><td>{c.reconnect_count||0}</td><td>{dateDisplay(c.last_seen,lang)}</td></tr>):<tr><td colSpan="14"><Empty icon={Camera} title={t('noCameras',lang)} description={t('noCamerasDesc',lang)}/></td></tr>}</tbody></table></div>
           </section>
           <section className="panel"><div className="panel-header"><div><h2>{t('integration',lang)}</h2><p>{t('safeDesc',lang)}</p></div></div><div className="access-rows">{(accessPoints||[]).map(p=><div key={p.zone}><span className="access-zone">{p.zone}</span><div><strong>{p.name}</strong><small>{p.equipment?.replaceAll('_',' ')}</small></div><Tag tone="warn" icon={LockKeyhole}>{t('disconnected',lang)}</Tag></div>)}</div></section>
           <div className="system-warning"><Info size={19}/><div><strong>{t('safeDesign',lang)}</strong><p>{t('safeDesc',lang)}</p></div></div>

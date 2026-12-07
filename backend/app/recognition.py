@@ -49,6 +49,7 @@ class Recognizer:
         self._lock = threading.Lock()
         self.last_status = "NOT_TESTED"
         self.last_inference_at = None
+        self._live_fallback_index = 0
 
     def available(self) -> bool:
         try:
@@ -73,6 +74,8 @@ class Recognizer:
     def _crops(frame, max_candidates=5, proposal_width=None):
         """Whole input plus plate proposals; live mode finds contours on a smaller image."""
         yield frame
+        if max_candidates == 0:
+            return
         height, width = frame.shape[:2]
         if width < 120 or height < 80:
             return
@@ -115,7 +118,35 @@ class Recognizer:
             height, width = frame.shape[:2]
             frame = frame[int(y1 * height):math.ceil(y2 * height),
                           int(x1 * width):math.ceil(x2 * width)]
-        return self.recognize(frame, max_candidates=3, proposal_width=1600)
+        # Detail profile is available for distant/small plates and accuracy comparison.
+        profile = os.getenv("LPR_LIVE_PROFILE", "fast").strip().lower()
+        if profile == "detail":
+            return self.recognize(frame, max_candidates=3, proposal_width=1600)
+        if profile != "fast":
+            raise RecognitionError("INVALID_LIVE_PROFILE")
+        edge = int(os.getenv("LPR_LIVE_FAST_EDGE", "1280"))
+        if not 640 <= edge <= 2560:
+            raise RecognitionError("INVALID_LIVE_FAST_EDGE")
+        height, width = frame.shape[:2]
+        factor = min(1.0, edge / max(height, width))
+        reduced = frame if factor == 1.0 else cv2.resize(
+            frame, (max(1, round(width * factor)), max(1, round(height * factor))),
+            interpolation=cv2.INTER_AREA)
+        # One inexpensive OCR pass first. Do not run redundant native proposals
+        # if the fast pass already found a valid plate in this single-lane bench.
+        matches = self.recognize(reduced, max_candidates=0)
+        if matches:
+            return matches
+        # Preserve a native-pixel recovery path for small or difficult plates.
+        # Rotate among at most three candidate crops, one extra OCR pass per frame.
+        crops = self._crops(frame, max_candidates=3, proposal_width=1600)
+        next(crops, None)  # skip the expensive full native frame in fast mode
+        candidates = list(crops)
+        if not candidates:
+            return []
+        index = self._live_fallback_index % len(candidates)
+        self._live_fallback_index += 1
+        return self.recognize(candidates[index], max_candidates=0)
 
     def recognize(self, frame, *, max_candidates=5, proposal_width=None) -> list[PlateMatch]:
         if frame is None or getattr(frame, "size", 0) == 0:
