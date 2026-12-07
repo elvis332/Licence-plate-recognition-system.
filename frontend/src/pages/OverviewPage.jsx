@@ -4,7 +4,7 @@ import { t } from '../i18n.js'
 import { Tag, Stat } from '../components/Common.jsx'
 import EventTable from '../components/EventTable.jsx'
 
-export default function OverviewPage({lang,overview,cameras,liveCameras,events,navigate}){
+export default function OverviewPage({lang,overview,cameras,liveCameras,events,navigate,eventFeedError}){
   return <>
           <div className="hero-banner">
             <div className="hero-content"><div className="hero-kicker"><ShieldCheck size={15}/>{t('mode',lang)}</div><h2>{t('app',lang)}</h2><p>{t('gatesOff',lang)}</p><div className="hero-pills"><span><MonitorDot size={14}/>{t('local',lang)}</span><span><LockKeyhole size={14}/>{t('noHardware',lang)}</span></div></div>
@@ -22,6 +22,6 @@ export default function OverviewPage({lang,overview,cameras,liveCameras,events,n
             <div className="gate-detail"><div><p className="gate-small">{t(i?'front':'b1',lang).toUpperCase()}</p><h3>{t(i?'barrier':'shutter',lang)}</h3></div><Tag tone="warn" icon={LockKeyhole}>{t('disconnected',lang)}</Tag></div>
             <div className="gate-meta"><span><Camera size={14}/>{cameras.filter(c=>c.zone===z).length} {t('cameras',lang)}</span><span><ShieldCheck size={14}/>{t('observe',lang)}</span></div>
           </article>)}</div>
-          <section className="panel recent-panel"><div className="panel-header"><div><h2>{t('recent',lang)}</h2><p>{t('recentHint',lang)}</p></div><button className="text-button" onClick={()=>navigate('activity')}>{t('viewAll',lang)} <ArrowRight size={15}/></button></div><EventTable events={events.slice(0,6)} lang={lang}/></section>
+          <section className="panel recent-panel"><div className="panel-header"><div><h2>{t('recent',lang)}</h2><p>{t('recentHint',lang)}</p></div><button className="text-button" onClick={()=>navigate('activity')}>{t('viewAll',lang)} <ArrowRight size={15}/></button></div>{eventFeedError&&<p role="status">{lang==='en'?'Live event feed delayed':'即時通行紀錄延遲'}</p>}<EventTable events={events.slice(0,6)} lang={lang}/></section>
   </>
 }

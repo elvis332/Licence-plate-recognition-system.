@@ -3,14 +3,50 @@ import { MonitorDot, Radio, RefreshCw, Trash2, VideoOff, Pencil, ScanLine } from
 import {t,zoneLabel,dirLabel,statusColors} from '../i18n.js'
 import {Tag} from './Common.jsx'
 export default function CameraCard({camera,lang,onDelete,onEdit,tick,canManage}){
-  const [broken,setBroken]=useState(false)
-  const status=camera.status||'OFFLINE', live=['LIVE','VIDEO_ONLY','OCR_ERROR','EVENT_ERROR'].includes(status)
-  useEffect(()=>setBroken(false),[tick,camera.id])
+  const [image,setImage]=useState(null)
+  const status=camera.status||'OFFLINE'
+  const live=['LIVE','VIDEO_ONLY','OCR_ERROR','EVENT_ERROR'].includes(status)
+  useEffect(()=>{
+    let active=true, timer, controller, current=null
+    setImage(null)
+    if(!live)return
+    async function refresh(){
+      controller=new AbortController()
+      const timeout=setTimeout(()=>controller.abort(),2500)
+      try{
+        const response=await fetch('/api/cameras/'+camera.id+'/frame.jpg',{cache:'no-store',signal:controller.signal,credentials:'same-origin'})
+        if(!response.ok)throw new Error('preview unavailable')
+        const blob=await response.blob()
+        if(!active)return
+        const next=URL.createObjectURL(blob)
+        const previous=current
+        current=next
+        setImage(next)
+        if(previous)URL.revokeObjectURL(previous)
+      }catch{
+        if(active){
+          setImage(null)
+          if(current)URL.revokeObjectURL(current)
+          current=null
+        }
+      }finally{
+        clearTimeout(timeout)
+        if(active)timer=setTimeout(refresh,200)
+      }
+    }
+    refresh()
+    return ()=>{
+      active=false
+      clearTimeout(timer)
+      controller?.abort()
+      if(current)URL.revokeObjectURL(current)
+    }
+  },[camera.id,live])
   return <article className="camera-card">
     <div className="feed">
       <div className="feed-top"><Tag tone={statusColors[status]||'muted'} icon={Radio}>{status.replaceAll('_',' ')}</Tag><span className="feed-code">{camera.zone}</span></div>
-      {live&&!broken?<img alt={'Live preview: '+camera.name} src={'/api/cameras/'+camera.id+'/frame.jpg?t='+tick} onError={()=>setBroken(true)}/>:<div className="feed-empty"><VideoOff size={34}/><span>{t('noFeed',lang)}</span><small>{camera.last_error_code||status}</small></div>}
-      {live&&!broken&&camera.frame_width>0&&camera.frame_height>0&&
+      {live&&image?<img alt={'Live preview: '+camera.name} src={image}/>:<div className="feed-empty"><VideoOff size={34}/><span>{t('noFeed',lang)}</span><small>{camera.last_error_code||status}</small></div>}
+      {live&&image&&camera.frame_width>0&&camera.frame_height>0&&
         (camera.roi_left!==0 || camera.roi_top!==0 || camera.roi_width!==100 || camera.roi_height!==100)&&
         <svg className="feed-roi-svg" viewBox={'0 0 '+camera.frame_width+' '+camera.frame_height} preserveAspectRatio="xMidYMid meet" aria-label={t('roiTitle',lang)}>
           <rect x={camera.frame_width*(camera.roi_left??0)/100} y={camera.frame_height*(camera.roi_top??0)/100}

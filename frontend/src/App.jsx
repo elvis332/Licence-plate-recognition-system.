@@ -40,7 +40,8 @@ export default function App(){
   const [camForm,setCamForm]=useState(initialCamera)
   const [search,setSearch]=useState('')
   const [busy,setBusy]=useState(false)
-  const [tick,setTick]=useState(0)
+  const [tick]=useState(0)
+  const [eventFeedError,setEventFeedError]=useState(false)
   const [imageZone,setImageZone]=useState('B1')
   const [file,setFile]=useState(null)
   const [ocrResult,setOcrResult]=useState(null)
@@ -59,11 +60,11 @@ export default function App(){
     refreshRef.current=controller
     const opts={signal:controller.signal}
     try{
-      const [overview,vehicles,cameras,events,accessPoints]=await Promise.all([
-        request('overview',opts),request('vehicles',opts),request('cameras',opts),request('events?limit=200',opts),request('access-points',opts)
+      const [overview,vehicles,cameras,accessPoints]=await Promise.all([
+        request('overview',opts),request('vehicles',opts),request('cameras',opts),request('access-points',opts)
       ])
       if(controller.signal.aborted||currentSession.current!==session)return
-      setData({overview,vehicles,cameras,events,accessPoints});setLastUpdate(new Date());setError('');setConnectionFailed(false)
+      setData(prev=>({...prev,overview,vehicles,cameras,accessPoints}));setLastUpdate(new Date());setError('');setConnectionFailed(false)
     }catch(e){
       if(controller.signal.aborted||currentSession.current!==session)return
       setError(e.message);setConnectionFailed(true)
@@ -81,7 +82,22 @@ export default function App(){
   },[])
   useEffect(()=>{checkSession()},[checkSession])
   useEffect(()=>{if(!session)return;load();const timer=setInterval(()=>{if(!refreshRef.current)load()},10000);return()=>{clearInterval(timer);invalidateRefresh()}},[load,session,invalidateRefresh])
-  useEffect(()=>{if(!session)return;const timer=setInterval(()=>setTick(v=>v+1),3500);return()=>clearInterval(timer)},[session])
+  useEffect(()=>{
+    if(!session){setData(prev=>({...prev,events:[]}));setEventFeedError(false);return}
+    if(page!=='overview')return
+    let active=true, timer, controller
+    async function refresh(){
+      controller=new AbortController()
+      try{
+        const events=await request('events/live?limit=200',{signal:controller.signal,timeoutMs:2000})
+        if(active&&currentSession.current===session){setData(prev=>({...prev,events}));setEventFeedError(false)}
+      }catch(e){if(active&&currentSession.current===session){setEventFeedError(true);if(e.status===401||e.status===403){setSession(null);setData(emptyData());setPage('overview')}}}
+      finally{if(active)timer=setTimeout(refresh,250)}
+    }
+    refresh()
+    return()=>{active=false;clearTimeout(timer);controller?.abort()}
+  },[session,page])
+
   const authorized=useMemo(()=>data.vehicles.filter(v=>v.active),[data.vehicles])
   const filteredVehicles=useMemo(()=>data.vehicles.filter(v=>[v.plate,v.owner].some(x=>String(x||'').toLowerCase().includes(search.toLowerCase()))),[data.vehicles,search])
   const liveCameras=data.cameras.filter(c=>['LIVE','VIDEO_ONLY'].includes(c.status)).length
@@ -159,7 +175,7 @@ export default function App(){
       <main className="content" id="main-content" tabIndex={-1}>
         {error&&<div className="error-banner" role="alert"><CircleAlert size={17}/><span>{error}</span><button className="icon-button" aria-label={t('dismissError',lang)} onClick={()=>setError('')}><X size={16}/></button></div>}
         <div className="page-title"><div><div className="overline"><span className="overline-bar"/>{t('facility',lang)}<span className="overline-separator">/</span>{t(page,lang).toUpperCase()}</div><h1>{page==='overview'?t('command',lang):t(page,lang)}</h1><p>{t(page==='overview'?'subtitle':page==='cameras'?'cameraDesc':page==='vehicles'?'vehicleDesc':page==='activity'?'activityDesc':page==='accounts'?'accountHelp':page==='gatePolicy'?'gatePolicyHint':'systemDesc',lang)}</p></div><div className="page-actions">{page==='vehicles'&&canOperate?<button className="button primary" onClick={()=>{setForm(initialVehicle);setModal({type:'vehicle'})}}><Plus size={17}/>{t('addVehicle',lang)}</button>:page==='cameras'&&canManage?<button className="button primary" onClick={()=>{setCamForm(initialCamera);setModal({type:'camera'})}}><Plus size={17}/>{t('addCamera',lang)}</button>:<span className="mode-pill"><span className="led orange"/> {t('mode',lang)}</span>}</div></div>
-        {page==='overview'&&<OverviewPage lang={lang} overview={overview} cameras={cameras} liveCameras={liveCameras} events={events} navigate={navigate}/>}
+        {page==='overview'&&<OverviewPage lang={lang} overview={overview} cameras={cameras} liveCameras={liveCameras} events={events} navigate={navigate} eventFeedError={eventFeedError}/>}
         {page==='cameras'&&<CamerasPage lang={lang} cameras={cameras} liveCameras={liveCameras} tick={tick} delCamera={delCamera} editCamera={editCamera} canManage={canManage} canOperate={canOperate} addCamera={()=>{setCamForm(initialCamera);setModal({type:'camera'})}} overview={overview} tryImage={tryImage} file={file} setFile={setFile} imageZone={imageZone} setImageZone={setImageZone} busy={busy} ocrResult={ocrResult}/>}
         {page==='vehicles'&&<VehiclesPage lang={lang} vehicles={data.vehicles} authorized={authorized} filteredVehicles={filteredVehicles} search={search} setSearch={setSearch} canOperate={canOperate} editVehicle={v=>{setForm({...v,expires_on:v.expires_on||''});setModal({type:'vehicle',id:v.id})}} delVehicle={delVehicle} addVehicle={()=>{setForm(initialVehicle);setModal({type:'vehicle'})}}/>}
         {page==='activity'&&<HistoryPanel lang={lang} canExport={canOperate}/>}

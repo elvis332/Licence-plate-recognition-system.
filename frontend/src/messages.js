@@ -142,7 +142,7 @@ export const MESSAGES = {
   chooseImage:['Choose photo','選擇照片'], runOCR:['Analyze image','辨識照片'],
   matches:['Recognized plates','辨識結果'], noMatch:['No supported plate detected','未偵測到支援格式的車牌'],
   status:['Status','狀態'], resolution:['Resolution','解析度'], reconnects:['Reconnects','重新連線次數'],
-  lastFrame:['Last frame','最後畫面'], frameAge:['Frame age','影像延遲'], enabled:['Enabled','啟用'],
+  lastFrame:['Last frame','最後畫面'], frameAge:['Receive age (not end-to-end)','接收時間差（非端到端延遲）'], captureFPS:['Capture FPS','擷取 FPS'], ocrMS:['OCR time','辨識耗時'], ocrOutcome:['OCR result','辨識結果'], ocrMatches:['Detected plates','辨識車牌'], recordMS:['First matched frame to commit','首次符合影像至寫入'], dbMS:['DB commit time','資料庫寫入耗時'], previewAge:['Preview receive age','預覽接收時間差'], enabled:['Enabled','啟用'],
   cameraOffline:['Awaiting camera connection','等待攝影機連線'], refresh:['Refresh','重新整理'],
   systemReady:['Access application','門禁管理系統'], operational:['Service responding','服務正常'],
   ocrStatus:['OCR availability','辨識引擎狀態'], installed:['Installed','已安裝'], notInstalled:['Not installed','尚未安裝'],

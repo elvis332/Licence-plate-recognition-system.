@@ -14,10 +14,18 @@ export default function HistoryPanel({lang,canExport}){
   const [reload,setReload]=useState(0)
   const params=useMemo(()=>new URLSearchParams(Object.entries(filters).filter(([,v])=>v)),[filters])
   useEffect(()=>{
-    let current=true
+    let current=true, timer, controller
     setBusy(true);setError('')
-    request('history?'+new URLSearchParams([...params,['limit','50'],['offset',String(offset)]])).then(r=>{if(current)setResult(r)}).catch(e=>{if(current){setError(e.message);setResult({items:[],total:0,limit:50})}}).finally(()=>{if(current)setBusy(false)})
-    return()=>{current=false}
+    async function refresh(){
+      controller=new AbortController()
+      try{
+        const r=await request('history/live?'+new URLSearchParams([...params,['limit','50'],['offset',String(offset)]]),{signal:controller.signal,timeoutMs:2500})
+        if(current){setResult(r);setError('')}
+      }catch(e){if(current){setError(e.message);setResult({items:[],total:0,limit:50})}}
+      finally{if(current){setBusy(false);if(offset===0)timer=setTimeout(refresh,500)}}
+    }
+    refresh()
+    return()=>{current=false;clearTimeout(timer);controller?.abort()}
   },[params,offset,reload])
   const apply=e=>{e.preventDefault();setOffset(0);setFilters({...draft})}
   const clear=()=>{setDraft(emptyFilters);setFilters({...emptyFilters});setOffset(0)}

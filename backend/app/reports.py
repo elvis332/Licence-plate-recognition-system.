@@ -5,8 +5,11 @@ from . import storage
 
 TAIPEI = timezone(timedelta(hours=8))
 def event_query(plate="", zone=None, direction=None, decision=None, source_kind=None,
-                start=None, end=None, limit=50, offset=0):
+                start=None, end=None, limit=50, offset=0, retention_cutoff=None):
     filters, args = [], []
+    if retention_cutoff is not None:
+        filters.append('events.occurred_at>=?')
+        args.append(retention_cutoff)
     if plate:
         from .recognition import normalize_plate
         normalized = normalize_plate(plate)
@@ -38,39 +41,36 @@ def event_query(plate="", zone=None, direction=None, decision=None, source_kind=
     return {"total":total,"items":[dict(r) for r in rows],"limit":limit,"offset":offset}
 
 def workbook(rows):
-    from openpyxl import Workbook
-    from openpyxl.styles import Font, PatternFill
-    from openpyxl.utils import get_column_letter
-    book = Workbook()
-    sheet = book.active
-    sheet.title = "Access events"
-    sheet.append(["Event ID","Time (Asia/Taipei)","Plate","Location","Direction",
-                  "Decision","Source","OCR score","Camera"])
-    for r in rows:
-        dt = datetime.fromisoformat(r["occurred_at"])
-        if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=timezone.utc)
-        sheet.append([r["id"],dt.astimezone(TAIPEI).replace(tzinfo=None),r["plate"],r["zone"],
-            r["direction"],r["decision"],r["source_kind"],r["confidence"],r["camera_name"] or ""])
-        # Explicit text cells prevent camera names or other strings becoming formulas.
-        for cell in sheet[sheet.max_row]:
-            if isinstance(cell.value,str):
-                cell.data_type = "s"
-        sheet.cell(sheet.max_row,2).number_format = "yyyy/mm/dd hh:mm:ss"
-        sheet.cell(sheet.max_row,8).number_format = "0.0%"
-    for cell in sheet[1]:
-        cell.font = Font(bold=True,color="FFFFFF")
-        cell.fill = PatternFill("solid",fgColor="173F60")
-    for i,width in enumerate([12,24,16,14,18,20,15,15,34],1):
-        sheet.column_dimensions[get_column_letter(i)].width=width
-    sheet.freeze_panes="A2"
-    sheet.auto_filter.ref=sheet.dimensions
-    info=book.create_sheet("Notes")
-    info.append(["Observation only — not proof that a gate opened or a vehicle crossed."])
-    info.append(["TEST = uploaded image; CAMERA = live recognition observation."])
-    info.append(["OCR score is not a calibrated probability of correct identification."])
-    info.append(["Times displayed in Taiwan local time (UTC+08:00)."])
-    info.column_dimensions["A"].width=100
-    out=BytesIO()
-    book.save(out)
+    import xlsxwriter
+    out = BytesIO()
+    with xlsxwriter.Workbook(out, {"in_memory": True, "strings_to_formulas": False,
+                                  "strings_to_urls": False}) as book:
+        sheet = book.add_worksheet("Access events")
+        header = book.add_format({"bold": True, "font_color": "#FFFFFF", "bg_color": "#173F60"})
+        dtfmt = book.add_format({"num_format": "yyyy/mm/dd hh:mm:ss"})
+        pctfmt = book.add_format({"num_format": "0.0%"})
+        sheet.write_row(0,0,["Event ID","Time (Asia/Taipei)","Plate","Location","Direction",
+                              "Decision","Source","OCR score","Camera"],header)
+        for i,r in enumerate(rows,1):
+            dt=datetime.fromisoformat(r["occurred_at"])
+            if dt.tzinfo is None:
+                dt=dt.replace(tzinfo=timezone.utc)
+            sheet.write_number(i,0,r["id"])
+            sheet.write_datetime(i,1,dt.astimezone(TAIPEI).replace(tzinfo=None),dtfmt)
+            for j,key in enumerate(("plate","zone","direction","decision","source_kind"),2):
+                sheet.write_string(i,j,str(r[key]))
+            sheet.write_number(i,7,float(r["confidence"]),pctfmt)
+            sheet.write_string(i,8,r["camera_name"] or "")
+        for i,width in enumerate([12,24,16,14,18,20,15,15,34]):
+            sheet.set_column(i,i,width)
+        sheet.freeze_panes(1,0)
+        sheet.autofilter(0,0,len(rows),8)
+        info=book.add_worksheet("Notes")
+        for i,note in enumerate([
+            "Observation only — not proof that a gate opened or a vehicle crossed.",
+            "TEST = uploaded image; CAMERA = live recognition observation.",
+            "OCR score is not a calibrated probability of correct identification.",
+            "Times displayed in Taiwan local time (UTC+08:00)."]):
+            info.write_string(i,0,note)
+        info.set_column(0,0,100)
     return out.getvalue()

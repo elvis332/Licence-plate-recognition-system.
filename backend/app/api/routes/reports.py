@@ -47,3 +47,15 @@ def export_history(filters=Depends(event_filters),session=Depends(require_operat
     return Response(content,media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition":'attachment; filename="sander-lpr-events.xlsx"'})
 
+
+@router.get("/api/history/live")
+def live_history(filters=Depends(event_filters),limit:int=Query(50,ge=1,le=200),
+                 offset:int=Query(0,ge=0),session=Depends(require_auth)):
+    import os
+    from datetime import datetime, timedelta, timezone
+    retention=max(1,min(int(os.getenv("LPR_RETENTION_DAYS","30")),365))
+    cutoff=(datetime.now(timezone.utc)-timedelta(days=retention)).isoformat(timespec="seconds")
+    try:
+        return reports.event_query(**filters,limit=limit,offset=offset,retention_cutoff=cutoff)
+    except (ValueError,OverflowError) as exc:
+        raise HTTPException(422,str(exc)) from None
