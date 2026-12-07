@@ -1,6 +1,6 @@
 # Sander Facility Engineering — Parking Access Intelligence
 
-**Standalone parking access application, completely separate from EMS.**
+**v0.13 integrated observation-only bench candidate. Not a production release.** See [deployment readiness and blockers](docs/DEPLOYMENT_CANDIDATE_V013.md). Production requires SanderLPR SQL Server and shared EMS authentication; the current bench uses SQLite and local accounts. The production preflight intentionally refuses installation.
 Following Sander IT's prior engineering conventions: React/Vite in frontend/, FastAPI in backend/app/api/, built frontend/dist served via a local frontend service with /api proxy, tests, and a controlled deployment process.
 
 ## Current functions

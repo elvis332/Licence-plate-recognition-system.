@@ -100,8 +100,8 @@ for name,role in [('testadmin','ADMIN'),('testoperator','OPERATOR'),('testviewer
                     if role=="admin":
                         gate.click()
                         expect(page.get_by_role("heading",name="Gate policy · simulation",exact=True)).to_be_visible()
-                        expect(page.get_by_label("Equipment arrangement (hypothetical)",exact=True)).to_be_visible()
-                        page.get_by_label("Equipment arrangement (hypothetical)",exact=True).select_option("MAIN_OUTSIDE")
+                        expect(page.get_by_role("combobox",name="Equipment arrangement (hypothetical)",exact=True)).to_be_visible()
+                        page.get_by_role("combobox",name="Equipment arrangement (hypothetical)",exact=True).select_option("MAIN_OUTSIDE")
                         page.get_by_role("button",name="Save simulation policy",exact=True).click()
                         expect(page.get_by_text("Simulation settings saved",exact=True)).to_be_visible()
                     else:
