@@ -35,7 +35,7 @@ def _serve(pipe, factory):
                 frame = np.ndarray(shape, dtype=np.uint8, buffer=shared.buf)
                 frame.flags.writeable = False
                 matches = engine.recognize_live(frame) if live else engine.recognize(frame)
-                response = ("OK", [(m.plate, float(m.confidence)) for m in matches],
+                response = ("OK", [(m.plate, float(m.confidence), m.evidence_jpeg) for m in matches],
                             engine.last_inference_at)
             except RecognitionUnavailable:
                 response = ("NOT_INSTALLED", [], None)
@@ -156,7 +156,7 @@ class ProcessRecognizer:
             if status!="OK":
                 raise RecognitionError("OCR_PROCESS_INFERENCE_FAILED")
             self.last_inference_at = stamp
-            return [PlateMatch(plate, score) for plate,score in matches]
+            return [PlateMatch(plate, score, evidence) for plate,score,evidence in matches]
         except RecognitionUnavailable:
             raise
         except Exception as exc:

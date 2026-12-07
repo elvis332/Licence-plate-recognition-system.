@@ -6,7 +6,7 @@ import math
 import re
 import threading
 from datetime import datetime, timezone
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import cv2
 
@@ -30,6 +30,31 @@ def is_valid_plate(value: str) -> bool:
 class PlateMatch:
     plate: str
     confidence: float
+    evidence_jpeg: bytes | None = field(default=None, compare=False, repr=False)
+
+
+def text_crop_jpeg(frame, boxes):
+    """Tight OCR-text evidence only. No full-frame fallback, no EXIF."""
+    try:
+        points = [(float(p[0]), float(p[1])) for box in boxes for p in box]
+        if not points or not all(math.isfinite(v) for p in points for v in p):
+            return None
+        h,w=frame.shape[:2]
+        x1=max(0,math.floor(min(p[0] for p in points)))
+        y1=max(0,math.floor(min(p[1] for p in points)))
+        x2=min(w,math.ceil(max(p[0] for p in points)))
+        y2=min(h,math.ceil(max(p[1] for p in points)))
+        cw,ch=x2-x1,y2-y1
+        if cw<16 or ch<8 or not 1.0<=cw/ch<=12 or cw*ch>=.85*w*h:
+            return None
+        crop=frame[y1:y2,x1:x2]
+        scale=min(1.,768/max(cw,ch))
+        if scale<1:
+            crop=cv2.resize(crop,(max(1,round(cw*scale)),max(1,round(ch*scale))),interpolation=cv2.INTER_AREA)
+        ok, jpg=cv2.imencode(".jpg",crop,[cv2.IMWRITE_JPEG_QUALITY,88])
+        return jpg.tobytes() if ok and jpg.nbytes<=512*1024 else None
+    except (ValueError,TypeError,IndexError,OverflowError,cv2.error):
+        return None
 
 
 class RecognitionUnavailable(RuntimeError):
@@ -152,6 +177,13 @@ class Recognizer:
         if frame is None or getattr(frame, "size", 0) == 0:
             return []
         found: dict[str, float] = {}
+        evidence = {}
+        capture_evidence = os.getenv("LPR_STORE_CROPS","false").lower() in ("1","true","yes")
+        def remember(plate, score, crop, boxes):
+            if score > found.get(plate,0):
+                found[plate] = score
+                if capture_evidence:
+                    evidence[plate] = text_crop_jpeg(crop, boxes)
         # The engine is not guaranteed to be re-entrant with multiple camera threads.
         with self._lock:
             try:
@@ -180,10 +212,10 @@ class Recognizer:
                     score = float(score)
                     if math.isfinite(score) and .60 <= score <= 1.0:
                         candidates.append((str(text), score, box))
-                for text, score, _ in candidates:
+                for text, score, box in candidates:
                     plate = normalize_plate(text)
                     if is_valid_plate(plate) and score >= .70:
-                        found[plate] = max(found.get(plate, 0), score)
+                        remember(plate, score, crop, [box])
                 # OCR sometimes splits a plate into letter and number groups.
                 for i, (text_a, score_a, box_a) in enumerate(candidates):
                     for text_b, score_b, box_b in candidates[i + 1:]:
@@ -206,9 +238,9 @@ class Recognizer:
                             plate = normalize_plate(combined)
                             confidence = min(score_a, score_b)
                             if is_valid_plate(plate) and confidence >= .70:
-                                found[plate] = max(found.get(plate, 0), confidence)
+                                remember(plate, confidence, crop, [box_a,box_b])
                         except (IndexError, TypeError, ZeroDivisionError):
                             pass
             self.last_status = "OK"
             self.last_inference_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
-        return [PlateMatch(p, s) for p, s in sorted(found.items(), key=lambda x: -x[1])]
+        return [PlateMatch(p, s, evidence.get(p)) for p, s in sorted(found.items(), key=lambda x: -x[1])]

@@ -12,8 +12,8 @@ if _mode not in ("thread", "process"):
 recognizer = ProcessRecognizer() if _mode == "process" else Recognizer()
 
 
-def record_plate(plate: str, zone: str, direction: str, camera_id: int, confidence: float) -> None:
-    storage.log_event(plate, zone, confidence, camera_id, "CAMERA", direction)
+def record_plate(plate: str, zone: str, direction: str, camera_id: int, confidence: float, evidence_jpeg: bytes | None = None) -> None:
+    storage.log_event(plate, zone, confidence, camera_id, "CAMERA", direction, evidence_jpeg=evidence_jpeg)
 
 
 cameras = CameraManager(recognizer, record_plate)

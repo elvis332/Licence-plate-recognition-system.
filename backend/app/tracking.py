@@ -19,10 +19,12 @@ class ObservationTracker:
         best = {}
         for match in matches:
             if self.min_confidence <= match.confidence <= 1.0:
-                best[match.plate] = max(best.get(match.plate, 0.), match.confidence)
+                if match.plate not in best or match.confidence > best[match.plate].confidence:
+                    best[match.plate] = match
         current = {}
         confirmed = []
-        for plate, score in best.items():
+        for plate, match in best.items():
+            score = match.confidence
             count, last, min_score = self.previous.get(plate, (0, -1e10, 1.))
             if now - last > self.max_gap:
                 count, min_score = 0, 1.
@@ -30,7 +32,7 @@ class ObservationTracker:
             min_score = min(min_score, score)
             current[plate] = (count, now, min_score)
             if count >= self.required_frames and now - self.logged.get(plate, -1e10) >= self.cooldown:
-                confirmed.append(PlateMatch(plate, min_score))
+                confirmed.append(PlateMatch(plate, min_score, match.evidence_jpeg))
         self.previous = current
         self.logged = {plate: stamp for plate, stamp in self.logged.items()
                        if now - stamp < self.cooldown}

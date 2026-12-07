@@ -43,7 +43,7 @@ def crop_recognition_region(frame, camera: dict):
 class CameraWorker:
     camera: dict
     recognizer: Recognizer
-    on_match: Callable[[str, str, str, int, float], None]
+    on_match: Callable[[str, str, str, int, float, bytes | None], None]
     stop_event: threading.Event = field(default_factory=threading.Event)
     _lock: threading.Lock = field(default_factory=threading.Lock)
     _threads: list = field(default_factory=list)
@@ -250,7 +250,7 @@ class CameraWorker:
                         write_start = time.monotonic()
                         self.on_match(match.plate, self.camera["zone"],
                                       self.camera.get("direction", "UNSPECIFIED"),
-                                      self.camera["id"], match.confidence)
+                                      self.camera["id"], match.confidence, match.evidence_jpeg)
                         committed = time.monotonic()
                         tracker.mark_logged(match.plate, committed)
                         with self._lock:
@@ -314,7 +314,7 @@ class CameraWorker:
 
 
 class CameraManager:
-    def __init__(self, recognizer: Recognizer, on_match: Callable[[str, str, str, int, float], None]):
+    def __init__(self, recognizer: Recognizer, on_match: Callable[[str, str, str, int, float, bytes | None], None]):
         self.recognizer = recognizer
         self.on_match = on_match
         self.workers: dict[int, CameraWorker] = {}
