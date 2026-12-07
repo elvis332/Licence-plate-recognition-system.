@@ -24,12 +24,11 @@ def list_events(limit: int = 75, session=Depends(require_auth)):
 
 @router.get("/api/events/live")
 def live_events(limit: int = 200, session=Depends(require_auth)):
-    import os
-    from datetime import datetime, timedelta, timezone
-    retention = max(1, min(int(os.getenv("LPR_RETENTION_DAYS", "30")), 365))
-    cutoff = (datetime.now(timezone.utc) - timedelta(days=retention)).isoformat(timespec="seconds")
+    cutoff = storage.event_retention_cutoff()
+    where = " WHERE events.occurred_at>=?" if cutoff is not None else ""
+    params = (cutoff,) if cutoff is not None else ()
     return storage.rows(
         "SELECT events.*, cameras.name AS camera_name FROM events "
-        "LEFT JOIN cameras ON events.camera_id=cameras.id WHERE events.occurred_at>=? "
-        "ORDER BY events.id DESC LIMIT ?", (cutoff, max(1, min(limit, 200))),
+        "LEFT JOIN cameras ON events.camera_id=cameras.id" + where +
+        " ORDER BY events.id DESC LIMIT ?", (*params, max(1, min(limit, 200))),
     )

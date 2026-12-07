@@ -101,6 +101,15 @@ def init_db() -> None:
             CREATE INDEX IF NOT EXISTS events_time ON events(occurred_at DESC);
             CREATE INDEX IF NOT EXISTS events_plate_time ON events(plate, occurred_at DESC);
         """)
+        # Additive migration: old registrations and observations are preserved.
+        vehicle_columns = {row["name"] for row in conn.execute("PRAGMA table_info(vehicles)")}
+        for field, definition in (
+            ("owner_kind", "TEXT NOT NULL DEFAULT 'UNSPECIFIED' CHECK(owner_kind IN ('EMPLOYEE','CUSTOMER','UNSPECIFIED'))"),
+            ("vehicle_kind", "TEXT NOT NULL DEFAULT 'UNSPECIFIED' CHECK(vehicle_kind IN ('CAR','MOTORCYCLE','UNSPECIFIED'))"),
+            ("restricted_access", "INTEGER NOT NULL DEFAULT 0 CHECK(restricted_access IN (0,1))"),
+        ):
+            if field not in vehicle_columns:
+                conn.execute(f"ALTER TABLE vehicles ADD COLUMN {field} {definition}")
         # ROI defaults keep old cameras at full-frame without losing configurations.
         camera_columns = {row["name"] for row in conn.execute("PRAGMA table_info(cameras)")}
         for field, default in (("roi_left", 0), ("roi_top", 0),
@@ -142,6 +151,8 @@ def normalize_record(row: dict) -> dict:
         row["active"] = bool(row["active"])
     if "enabled" in row:
         row["enabled"] = bool(row["enabled"])
+    if "restricted_access" in row:
+        row["restricted_access"] = bool(row["restricted_access"])
     return row
 
 
@@ -181,9 +192,21 @@ def log_event(plate: str, zone: str, confidence: float,
         return dict(row)
 
 
+def event_retention_cutoff(now=None):
+    """Zero means indefinite retention. Explicit existing configurations remain honored."""
+    days = int(os.getenv("LPR_RETENTION_DAYS", "0"))
+    if not 0 <= days <= 36500:
+        raise ValueError("Invalid event retention days")
+    if days == 0:
+        return None
+    now = now or datetime.now(timezone.utc)
+    return (now - timedelta(days=days)).isoformat(timespec="seconds")
+
+
 def purge_old_events() -> int:
-    retention_days = max(1, min(int(os.getenv("LPR_RETENTION_DAYS", "30")), 365))
-    cutoff = (datetime.now(timezone.utc) - timedelta(days=retention_days)).isoformat(timespec="seconds")
+    cutoff = event_retention_cutoff()
+    if cutoff is None:
+        return 0
     with db() as conn:
         cursor = conn.execute("DELETE FROM events WHERE occurred_at < ?", (cutoff,))
         return cursor.rowcount

@@ -20,7 +20,7 @@ const navItems = [
   ['gatePolicy',ShieldCheck,'gatePolicy'],
 ]
 const emptyData=()=>({overview:{},vehicles:[],cameras:[],events:[],accessPoints:[]})
-const initialVehicle={plate:'',owner:'',zones:'BOTH',active:true,expires_on:''}
+const initialVehicle={plate:'',owner:'',zones:'BOTH',active:true,expires_on:'',owner_kind:'UNSPECIFIED',vehicle_kind:'UNSPECIFIED',restricted_access:false}
 const initialCamera={name:'',zone:'B1',direction:'UNSPECIFIED',source:'',enabled:true,roi_left:0,roi_top:0,roi_width:100,roi_height:100}
 export default function App(){
   const [lang,setLang]=useState(()=>localStorage.getItem('sander-lpr-lang')==='zh'?'zh':'en')
@@ -129,7 +129,7 @@ export default function App(){
     setModal({type:'camera',id:camera.id})
   }
   const delVehicle=async vehicle=>{
-    if(!window.confirm(t('confirmDelete',lang)))return
+    if(!window.confirm(t('confirmDeactivateVehicle',lang)))return
     try{await request('vehicles/'+vehicle.id,{method:'DELETE',csrf});await load()}catch(e){setError(e.message)}
   }
   const delCamera=async camera=>{
@@ -190,6 +190,9 @@ export default function App(){
         <label className="field"><span>{t('plate',lang)} *</span><input required maxLength={16} value={form.plate} onChange={e=>setForm({...form,plate:e.target.value})} placeholder="ABC-1234"/></label>
         <label className="field"><span>{t('name',lang)}</span><input maxLength={120} value={form.owner} onChange={e=>setForm({...form,owner:e.target.value})}/></label>
         <label className="field"><span>{t('zones',lang)}</span><select value={form.zones} onChange={e=>setForm({...form,zones:e.target.value})}><option value="BOTH">{t('both',lang)}</option><option value="B1">{t('b1only',lang)}</option><option value="FRONT">{t('frontonly',lang)}</option></select></label>
+        <label className="field"><span>{t('ownerKind',lang)}</span><select value={form.owner_kind} onChange={e=>setForm({...form,owner_kind:e.target.value})}>{['UNSPECIFIED','EMPLOYEE','CUSTOMER'].map(x=><option key={x} value={x}>{t(x,lang)}</option>)}</select></label>
+        <label className="field"><span>{t('vehicleKind',lang)}</span><select value={form.vehicle_kind} onChange={e=>setForm({...form,vehicle_kind:e.target.value})}>{['UNSPECIFIED','CAR','MOTORCYCLE'].map(x=><option key={x} value={x}>{t(x,lang)}</option>)}</select></label>
+        <label className="check-field"><input type="checkbox" checked={form.restricted_access} onChange={e=>setForm({...form,restricted_access:e.target.checked})}/>{t('restrictedAccess',lang)}</label>
         <label className="field"><span>{t('expiration',lang)} ({t('optional',lang)})</span><input type="date" value={form.expires_on} onChange={e=>setForm({...form,expires_on:e.target.value})}/></label>
         <label className="check-field"><input type="checkbox" checked={form.active} onChange={e=>setForm({...form,active:e.target.checked})}/>{t('deactivate',lang)}</label>
         <div className="modal-actions"><button type="button" className="button secondary" onClick={()=>setModal(null)}>{t('cancel',lang)}</button><button type="submit" disabled={busy} className="button primary"><Check size={17}/>{t('save',lang)}</button></div>

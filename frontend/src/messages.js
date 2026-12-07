@@ -131,6 +131,7 @@ export const MESSAGES = {
   roiWidth:['Width %','寬度 %'], roiHeight:['Height %','高度 %'],
   cameraDirection:['Camera direction','攝影機進出方向'], chooseSite:['Access point','出入口'],
   add:['Add camera','新增攝影機'], cancel:['Cancel','取消'], save:['Save vehicle','儲存車輛'],
+  ownerKind:['Owner type','車主身分'], vehicleKind:['Vehicle type','車種'], restrictedAccess:['Restricted-hours permit','管制時段通行權限'], EMPLOYEE:['Employee','員工'], CUSTOMER:['Customer','客戶'], CAR:['Car','汽車'], MOTORCYCLE:['Motorcycle','機車'], UNSPECIFIED:['Unspecified','未設定'], deactivateVehicle:['Deactivate vehicle','停用車輛'], confirmDeactivateVehicle:['Deactivate this vehicle? Registration and history are retained.','確定停用此車輛？名單與紀錄將保留。'],
   active:['Active','啟用'], inactive:['Inactive','停用'], name:['Vehicle / department','車輛／部門'],
   zones:['Permitted entrances','允許入口'], both:['Both entrances','兩個入口'], b1only:['B1 only','僅 B1'],
   frontonly:['Front parking only','僅前方停車場'], expiration:['Valid until','授權有效期限'],

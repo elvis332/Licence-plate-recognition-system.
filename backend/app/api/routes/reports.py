@@ -51,10 +51,7 @@ def export_history(filters=Depends(event_filters),session=Depends(require_operat
 @router.get("/api/history/live")
 def live_history(filters=Depends(event_filters),limit:int=Query(50,ge=1,le=200),
                  offset:int=Query(0,ge=0),session=Depends(require_auth)):
-    import os
-    from datetime import datetime, timedelta, timezone
-    retention=max(1,min(int(os.getenv("LPR_RETENTION_DAYS","30")),365))
-    cutoff=(datetime.now(timezone.utc)-timedelta(days=retention)).isoformat(timespec="seconds")
+    cutoff=storage.event_retention_cutoff()
     try:
         return reports.event_query(**filters,limit=limit,offset=offset,retention_cutoff=cutoff)
     except (ValueError,OverflowError) as exc:
