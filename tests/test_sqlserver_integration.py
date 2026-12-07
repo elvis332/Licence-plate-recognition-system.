@@ -1,0 +1,65 @@
+"""Disposable SQL Server integration; opt-in exclusively in CI, never factory DB."""
+import os
+from datetime import datetime
+from pathlib import Path
+import uuid
+import pytest
+
+@pytest.mark.skipif(os.getenv("LPR_DISPOSABLE_SQL_TEST")!="1",reason="isolated SQL Server CI only")
+def test_sqlserver_migrations_and_repository():
+    import pyodbc
+    from backend.app.sqlserver import SQLServerRepository
+    password=os.environ["LPR_SQL_TEST_PASSWORD"]
+    # Deliberately hard-coded loopback port, not a production connection string.
+    prefix="DRIVER={ODBC Driver 18 for SQL Server};SERVER=127.0.0.1,14339;UID=sa;PWD="+password+";Encrypt=yes;TrustServerCertificate=yes;"
+    master=pyodbc.connect(prefix+"DATABASE=master",autocommit=True,timeout=5)
+    try:
+        assert master.cursor().execute("SELECT DB_ID('SanderLPR')").fetchone()[0] is None
+        master.cursor().execute("CREATE DATABASE SanderLPR")
+    finally:
+        master.close()
+    connect=lambda:pyodbc.connect(prefix+"DATABASE=SanderLPR",autocommit=False,timeout=5)
+    setup=pyodbc.connect(prefix+"DATABASE=SanderLPR",autocommit=True,timeout=5)
+    try:
+        # Apply both migrations twice to check idempotency.
+        for _ in range(2):
+            for path in sorted((Path(__file__).resolve().parents[1]/"sql").glob("*.sql")):
+                cur=setup.cursor()
+                cur.execute(path.read_text())
+                while cur.nextset():
+                    pass
+                cur.close()
+        cur=setup.cursor()
+        cur.execute("INSERT dbo.lpr_permissions(ems_user_id,role,assigned_by) VALUES('test-admin','ADMIN','test-bootstrap')")
+        front=cur.execute("INSERT dbo.cameras(access_point_id,name,source_secret_ref,direction,enabled) OUTPUT INSERTED.id VALUES('FRONT','Synthetic','fake-secret-ref','ENTRY',1)").fetchone()[0]
+        b1=cur.execute("INSERT dbo.cameras(access_point_id,name,source_secret_ref,direction,enabled) OUTPUT INSERTED.id VALUES('B1_CAR','Synthetic','fake-secret-ref','ENTRY',1)").fetchone()[0]
+    finally:
+        setup.close()
+    repo=SQLServerRepository(connect)
+    assert repo.readiness()=={"schema_version":2,"ready":True}
+    assert repo.role("missing") is None
+    with pytest.raises(PermissionError):
+        repo.vehicles("missing")
+    vehicle={"plate":"ABC-1234","owner":"Synthetic","owner_kind":"EMPLOYEE","vehicle_kind":"CAR","active":True,"restricted_access":False}
+    saved=repo.save_vehicle("test-admin",vehicle)
+    assert saved["plate"]=="ABC1234"
+    repo.assign_role("test-admin","test-query","QUERY")
+    assert repo.role("test-query")=="QUERY"
+    assert repo.vehicles("test-query")[0]["id"]==saved["id"]
+    with pytest.raises(PermissionError):
+        repo.deactivate_vehicle("test-query",saved["id"])
+    at=datetime.fromisoformat("2026-12-07T19:00:00+08:00")
+    obs=uuid.uuid4()
+    first=repo.record_observation(obs,front,"ABC1234",.95,at)
+    assert first["decision"]=="AUTHORIZED"
+    assert repo.record_observation(obs,front,"ABC1234",.95,at)["id"]==first["id"]
+    assert repo.record_observation(uuid.uuid4(),front,"ABC1235",.95,at)["decision"]=="DENIED"
+    assert repo.record_observation(uuid.uuid4(),b1,"ABC1234",.95,at)["decision"]=="UNVERIFIED"
+    repo.save_schedule("test-admin","B1_CAR",{"enabled":True})
+    assert repo.record_observation(uuid.uuid4(),b1,"ABC1234",.95,at)["decision"]=="DENIED"
+    repo.save_vehicle("test-admin",{**vehicle,"restricted_access":True},saved["id"])
+    assert repo.record_observation(uuid.uuid4(),b1,"ABC1234",.95,at)["decision"]=="AUTHORIZED"
+    repo.deactivate_vehicle("test-admin",saved["id"])
+    assert repo.record_observation(uuid.uuid4(),front,"ABC1234",.95,at)["decision"]=="DENIED"
+    events=repo.recent_events("test-query")
+    assert len(events)==6 and all("crop_relative_path" not in e for e in events)

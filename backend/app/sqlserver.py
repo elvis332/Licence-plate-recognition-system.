@@ -76,11 +76,15 @@ class SQLServerRepository:
             row=cur.execute("SELECT role FROM dbo.lpr_permissions WHERE ems_user_id=?",verified_ems_user_id).fetchone()
             return row[0] if row else None
 
+    VEHICLE_COLUMNS = ("id,plate,owner,owner_kind,vehicle_kind,restricted_access,active,expires_on,"
+                       "CONVERT(varchar(40),created_at,127) AS created_at,"
+                       "CONVERT(varchar(40),updated_at,127) AS updated_at")
+
     def vehicles(self, verified_ems_user_id):
         with self.transaction() as cur:
             if not cur.execute("SELECT role FROM dbo.lpr_permissions WHERE ems_user_id=?",verified_ems_user_id).fetchone():
                 raise PermissionError("LPR permission required")
-            return self._records(cur.execute("SELECT * FROM dbo.vehicles ORDER BY plate"))
+            return self._records(cur.execute("SELECT "+self.VEHICLE_COLUMNS+" FROM dbo.vehicles ORDER BY plate"))
 
     def save_vehicle(self,actor,vehicle,vehicle_id=None):
         plate=normalize_plate(vehicle["plate"])
@@ -109,7 +113,7 @@ class SQLServerRepository:
                     raise LookupError("Vehicle not found")
                 action="VEHICLE_UPDATE"
             self._audit(cur,actor,action,vehicle_id)
-            return self._record(cur.execute("SELECT * FROM dbo.vehicles WHERE id=?",vehicle_id))
+            return self._record(cur.execute("SELECT "+self.VEHICLE_COLUMNS+" FROM dbo.vehicles WHERE id=?",vehicle_id))
 
     def deactivate_vehicle(self,actor,vehicle_id):
         with self.transaction() as cur:
@@ -130,6 +134,17 @@ class SQLServerRepository:
                 if not updated:
                     cur.execute("INSERT dbo.lpr_permissions(ems_user_id,role,assigned_by) VALUES(?,?,?)",verified_target_ems_id,role,actor)
             self._audit(cur,actor,"LPR_ROLE_CHANGE",verified_target_ems_id)
+
+    def save_schedule(self,actor,lane,schedule):
+        if lane not in ("B1_CAR","B1_MOTO"):
+            raise ValueError("Only B1 schedules are configurable")
+        cfg=WorkSchedule.model_validate(schedule).model_dump_json()
+        with self.transaction() as cur:
+            self._require_admin(cur,actor)
+            changed=cur.execute("UPDATE dbo.lane_schedules WITH (UPDLOCK,HOLDLOCK) SET settings=? WHERE lane_id=?",cfg,lane).rowcount
+            if not changed:
+                cur.execute("INSERT dbo.lane_schedules(lane_id,settings) VALUES(?,?)",lane,cfg)
+            self._audit(cur,actor,"LANE_SCHEDULE_UPDATE",lane)
 
     def record_observation(self,observation_id,camera_id,plate,confidence,occurred_at,crop_name=None):
         """Idempotent exact-match observation; caller owns private crop storage."""
@@ -154,7 +169,7 @@ class SQLServerRepository:
             lane=cam["access_point_id"]
             schedule=self._record(cur.execute("SELECT settings FROM dbo.lane_schedules WITH (HOLDLOCK) WHERE lane_id=?",lane))
             cfg=WorkSchedule.model_validate_json(schedule["settings"]) if schedule else WorkSchedule()
-            vehicle=self._record(cur.execute("SELECT * FROM dbo.vehicles WITH (HOLDLOCK) WHERE plate=?",plate))
+            vehicle=self._record(cur.execute("SELECT active,expires_on,vehicle_kind,restricted_access FROM dbo.vehicles WITH (HOLDLOCK) WHERE plate=?",plate))
             # SQL schema uses lane restrictions, not the legacy bench zone field.
             decision=eligibility(lane,cfg,when,vehicle)
             days=cur.execute("SELECT crop_days FROM dbo.retention_settings WHERE id=1").fetchone()[0]
