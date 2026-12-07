@@ -1,6 +1,7 @@
 """Independent camera acquisition, JPEG preview and OCR with one latest-frame slot."""
 from __future__ import annotations
 
+import os
 import threading
 import time
 from dataclasses import dataclass, field
@@ -228,6 +229,15 @@ class CameraWorker:
         last_seq, last_generation = -1, -1
         tracker = ObservationTracker()
         first_seen = {}
+        if os.getenv('LPR_CAPTURE_ONLY','false').strip().lower() in ('1','true','yes'):
+            with self._lock:
+                self._ocr_outcome = 'CAPTURE_ONLY'
+                self._ocr_error = 'OCR_UNAVAILABLE'
+            while not self.stop_event.wait(.25):
+                with self._lock:
+                    self._ocr_outcome = 'CAPTURE_ONLY'
+                    self._ocr_error = 'OCR_UNAVAILABLE'
+            return
         while not self.stop_event.is_set():
             sample = self._sample()
             if sample is None or sample[0] == last_seq or time.monotonic() - sample[2] > RECEIVE_STALE:

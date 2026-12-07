@@ -98,6 +98,16 @@ class Handler(SimpleHTTPRequestHandler):
             conn.request(self.command, self.path, body=body, headers=headers)
             response = conn.getresponse()
             payload = response.read()
+        except (OSError, http.client.HTTPException):
+            logging.getLogger("sander-lpr.frontend").warning("BACKEND_PROXY_UNAVAILABLE")
+            try:
+                self.send_error(502, "Backend API unavailable")
+            except OSError:
+                pass  # Client left before receiving the error.
+            return
+        finally:
+            conn.close()
+        try:
             self.send_response(response.status)
             for key, value in response.getheaders():
                 if key.lower() not in HOP_HEADERS and key.lower() != "content-length":
@@ -106,14 +116,10 @@ class Handler(SimpleHTTPRequestHandler):
             self.end_headers()
             if self.command != "HEAD":
                 self.wfile.write(payload)
-        except (BrokenPipeError, ConnectionResetError):
-            # Browser canceled a preview request; never send a second response.
+        except OSError:
+            # Windows 10053/10054, broken pipe or browser cancellation: downstream
+            # write failed. Never attempt a second HTTP response.
             return
-        except (OSError, http.client.HTTPException):
-            logging.getLogger("sander-lpr.frontend").warning("BACKEND_PROXY_UNAVAILABLE")
-            self.send_error(502, "Backend API unavailable")
-        finally:
-            conn.close()
 
 
 def main():

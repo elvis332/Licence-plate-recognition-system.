@@ -92,7 +92,16 @@ class Recognizer:
                 raise RecognitionUnavailable(
                     "OCR not installed; pip install -r requirements-ocr.txt"
                 ) from exc
-            self._engine = RapidOCR()
+            # Multiple ONNX sessions with unrestricted worker pools can compete
+            # with RTSP decoding. Bound CPU use; tune on the actual workstation.
+            threads = int(os.getenv("LPR_OCR_THREADS", "2"))
+            if not 1 <= threads <= 16:
+                raise ValueError("LPR_OCR_THREADS must be 1–16")
+            cv2.setNumThreads(2)
+            self._engine = RapidOCR(params={
+                "EngineConfig.onnxruntime.intra_op_num_threads": threads,
+                "EngineConfig.onnxruntime.inter_op_num_threads": 1,
+            })
         return self._engine
 
     @staticmethod
