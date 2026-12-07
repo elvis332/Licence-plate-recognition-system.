@@ -19,7 +19,7 @@ load_dotenv(ROOT / ".env")
 # Load configuration before importing persistence and the shared runtime.
 from .. import accounts, storage  # noqa: E402
 from ..http_boundary import trusted_local_host, local_ports, SECURITY_HEADERS  # noqa: E402
-from .runtime import cameras  # noqa: E402
+from .runtime import cameras, recognizer  # noqa: E402
 from .security import local_passwordless_mode, sessions, login_attempts  # noqa: E402
 from .routes import (  # noqa: E402
     auth, vehicles, cameras as camera_routes, history,
@@ -41,6 +41,8 @@ async def lifespan(app: FastAPI):
     sessions.clear()
     login_attempts.clear()
     storage.purge_old_events()
+    if hasattr(recognizer, 'reset'):
+        recognizer.reset()
     for camera in storage.rows("SELECT * FROM cameras WHERE enabled=1"):
         cameras.restart(camera=camera)
     logger.info('SERVICE_STARTED mode=OBSERVE_ONLY')
@@ -48,6 +50,8 @@ async def lifespan(app: FastAPI):
         yield
     finally:
         cameras.shutdown()
+        if hasattr(recognizer, 'close'):
+            recognizer.close()
         logger.info('SERVICE_STOPPED')
 
 
