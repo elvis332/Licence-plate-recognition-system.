@@ -1,13 +1,16 @@
 #Requires -RunAsAdministrator
 # Valen-style WinSW installation. Separate LPR services, never touch EMS.
-param([Parameter(Mandatory=$true)][string]$WinSW,[switch]$Start,[switch]$BenchOnly)
+param([Parameter(Mandatory=$true)][string]$WinSW,[switch]$Start,[switch]$BenchOnly,[switch]$SqlIntegrationReview)
 $ErrorActionPreference = "Stop"
 $Root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 Set-Location -LiteralPath $Root
 $Python = Join-Path $Root ".venv\Scripts\python.exe"
 if (!(Test-Path -LiteralPath $Python)) { throw "Install dependencies first." }
 # Production stays blocked; explicit switch for isolated loopback bench services.
-if ($BenchOnly) {
+if ($BenchOnly -and $SqlIntegrationReview) { throw "Select one integration mode." }
+if ($SqlIntegrationReview) {
+    $Check = & $Python -m scripts.check_deployment --integration-review
+} elseif ($BenchOnly) {
     $Check = & $Python -m scripts.check_deployment --bench-services
 } else {
     $Check = & $Python -m scripts.check_deployment --server
@@ -15,9 +18,11 @@ if ($BenchOnly) {
 if ($LASTEXITCODE -ne 0) { throw "Deployment preflight failed: $Check" }
 $Settings = $Check | ConvertFrom-Json
 $WinSW = (Resolve-Path -LiteralPath $WinSW).Path
+$RecognitionArgs = if ($SqlIntegrationReview) { "-m scripts.start_sql_recognition" } else { "-m scripts.start_recognition" }
+$ApiArgs = if ($SqlIntegrationReview) { "-m scripts.start_sql_api" } else { "-m scripts.start_api" }
 $Defs = @(
-    @{ Id="LPR-Recognition"; Args="-m scripts.start_recognition"; Port=$Settings.recognition_port },
-    @{ Id="LPR-API"; Args="-m scripts.start_api"; Port=$Settings.api_port },
+    @{ Id="LPR-Recognition"; Args=$RecognitionArgs; Port=$Settings.recognition_port },
+    @{ Id="LPR-API"; Args=$ApiArgs; Port=$Settings.api_port },
     @{ Id="LPR-Frontend"; Args="-m scripts.serve_frontend"; Port=$Settings.web_port }
 )
 # Do not overwrite any installed services or stop another process.
@@ -78,4 +83,4 @@ try {
     }
     throw
 }
-Write-Host "LPR services registered for isolated bench operation only. Verify ACLs, camera access and service recovery. Production remains blocked."
+Write-Host "LPR observation-only review services registered. Verify EMS adapter, ACLs, proxy, camera access and recovery. Automatic gate control remains disabled."

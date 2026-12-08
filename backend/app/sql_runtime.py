@@ -32,7 +32,7 @@ class SQLRecognitionRuntime:
             name=evidence.save(self.anchor,jpeg)
         # An ambiguous DB commit must not remove potentially referenced evidence.
         # Orphan reconciliation is a separate IT-approved maintenance task.
-        return self.repo.record_observation(uuid.uuid4(),camera_id,plate,confidence,datetime.now(timezone.utc),name)
+        return self.repo.record_observation(uuid.uuid4(),camera_id,plate,confidence,datetime.now(timezone.utc),name,expected_lane=zone,expected_direction=direction)
 
     def reconcile(self):
         desired={}

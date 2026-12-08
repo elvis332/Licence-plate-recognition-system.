@@ -150,7 +150,7 @@ class SQLServerRepository(VisitorRepository):
                 cur.execute("INSERT dbo.lane_schedules(lane_id,settings) VALUES(?,?)",lane,cfg)
             self._audit(cur,actor,"LANE_SCHEDULE_UPDATE",lane)
 
-    def record_observation(self,observation_id,camera_id,plate,confidence,occurred_at,crop_name=None):
+    def record_observation(self,observation_id,camera_id,plate,confidence,occurred_at,crop_name=None,*,expected_lane=None,expected_direction=None):
         """Idempotent exact-match observation; caller owns private crop storage."""
         obs=str(uuid.UUID(str(observation_id)))
         plate=normalize_plate(plate)
@@ -172,6 +172,8 @@ class SQLServerRepository(VisitorRepository):
             if not cam or not cam["enabled"]:
                 raise ValueError("Camera unavailable")
             lane=cam["access_point_id"]
+            if expected_lane is not None and lane!=expected_lane or expected_direction is not None and cam["direction"]!=expected_direction:
+                raise ValueError("Camera configuration changed; discard old observation")
             schedule=self._record(cur.execute("SELECT settings FROM dbo.lane_schedules WITH (HOLDLOCK) WHERE lane_id=?",lane))
             cfg=WorkSchedule.model_validate_json(schedule["settings"]) if schedule else WorkSchedule()
             vehicle=self._record(cur.execute("SELECT active,expires_on,vehicle_kind,restricted_access,zones FROM dbo.vehicles WITH (HOLDLOCK) WHERE plate=?",plate))

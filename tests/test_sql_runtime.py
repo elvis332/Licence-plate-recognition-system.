@@ -8,7 +8,7 @@ def test_sql_runtime_reconciles_and_writes_only_through_repository(tmp_path,monk
     records=[]
     cfg=dict(id=1,zone="FRONT",direction="ENTRY",enabled=True,source_secret_ref="front")
     repo=SimpleNamespace(recognition_config=lambda:[cfg],visitor_permit_token=lambda p:None,
-        record_observation=lambda *args:records.append(args) or {"id":1},
+        record_observation=lambda *args,**kwargs:records.append(args) or {"id":1},
         purge_retention=lambda remove:{"crops":0,"events":0})
     r=SQLRecognitionRuntime(repo,lambda ref:"rtsp://127.0.0.1/example",tmp_path)
     class Fake:
