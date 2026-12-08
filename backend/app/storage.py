@@ -106,6 +106,8 @@ def init_db() -> None:
             CREATE INDEX IF NOT EXISTS events_time ON events(occurred_at DESC);
             CREATE INDEX IF NOT EXISTS events_plate_time ON events(plate, occurred_at DESC);
         """)
+        from . import visitors
+        visitors.init(conn)
         # Additive migration: old registrations and observations are preserved.
         vehicle_columns = {row["name"] for row in conn.execute("PRAGMA table_info(vehicles)")}
         for field, definition in (
@@ -116,7 +118,7 @@ def init_db() -> None:
             if field not in vehicle_columns:
                 conn.execute(f"ALTER TABLE vehicles ADD COLUMN {field} {definition}")
         event_columns = {row["name"] for row in conn.execute("PRAGMA table_info(events)")}
-        for field, definition in (("crop_name","TEXT"),("crop_status","TEXT NOT NULL DEFAULT 'NOT_CAPTURED'")):
+        for field, definition in (("crop_name","TEXT"),("crop_status","TEXT NOT NULL DEFAULT 'NOT_CAPTURED'"),("visitor_permit_id","INTEGER")):
             if field not in event_columns:
                 conn.execute(f"ALTER TABLE events ADD COLUMN {field} {definition}")
         # ROI defaults keep old cameras at full-frame without losing configurations.
@@ -179,7 +181,10 @@ def _decision_from_record(record, zone: str) -> str:
 
 def decision(plate: str, zone: str) -> str:
     """Eligibility only: this NEVER opens a gate."""
-    return _decision_from_record(one("SELECT * FROM vehicles WHERE plate=?", (plate,)), zone)
+    from . import visitors
+    with db() as conn:
+        record=conn.execute("SELECT * FROM vehicles WHERE plate=?",(plate,)).fetchone()
+        return _decision_from_record(record,zone) if record else visitors.eligibility(conn,plate,zone,visitors.now())[0]
 
 
 def log_event(plate: str, zone: str, confidence: float,
@@ -201,13 +206,21 @@ def log_event(plate: str, zone: str, confidence: float,
         with db() as conn:
             conn.execute("BEGIN IMMEDIATE")
             record = conn.execute("SELECT * FROM vehicles WHERE plate=?", (plate,)).fetchone()
-            result = _decision_from_record(record, zone)
+            from . import visitors
+            at=visitors.now()
+            result,permit_id=(_decision_from_record(record,zone),None) if record else visitors.eligibility(conn,plate,zone,at)
             cursor = conn.execute(
-                """INSERT INTO events(plate,camera_id,zone,direction,decision,confidence,source_kind,occurred_at,crop_name,crop_status)
-                   VALUES(?,?,?,?,?,?,?,?,?,?)""",
-                (plate, camera_id, zone, direction, result, round(float(confidence), 4), source_kind, utcnow(),crop_name,crop_status),
+                """INSERT INTO events(plate,camera_id,zone,direction,decision,confidence,source_kind,occurred_at,crop_name,crop_status,visitor_permit_id)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+                (plate, camera_id, zone, direction, result, round(float(confidence), 4), source_kind, utcnow(),crop_name,crop_status,permit_id),
             )
-            row = conn.execute("SELECT * FROM events WHERE id=?", (cursor.lastrowid,)).fetchone()
+            event_id=cursor.lastrowid
+            if (source_kind=="CAMERA" and zone=="FRONT" and direction=="ENTRY" and
+                    not record and result=="DENIED" and permit_id is None and camera_id is not None and confidence>=.80):
+                camera=conn.execute("SELECT zone,direction,enabled FROM cameras WHERE id=?",(camera_id,)).fetchone()
+                if camera and camera["enabled"] and camera["zone"]=="FRONT" and camera["direction"]=="ENTRY":
+                    visitors.pending_request(conn,plate,"CAMERA",event_id,camera_id,at)
+            row = conn.execute("SELECT * FROM events WHERE id=?", (event_id,)).fetchone()
         return public_event(row)
     except Exception:
         if crop_name:
