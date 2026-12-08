@@ -117,6 +117,10 @@ for router_module in (auth, vehicles, camera_routes, history, account_routes, re
     app.include_router(router_module.router)
 
 
+@app.get("/api/public-config")
+def public_config():
+    return {"identity":"LOCAL","backend":"SQLITE_BENCH"}
+
 @app.get("/sander-logo.png")
 def company_logo():
     logo = WEB / "sander-logo.png"

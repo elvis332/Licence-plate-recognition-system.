@@ -45,6 +45,8 @@ def read_json(path,method="GET",body=None,timeout=2):
         raise ServiceUnavailable("Invalid recognition service response") from None
 
 class RemoteCameras:
+    def engine_status(self):
+        return RemoteRecognizer().status()
     def restart(self,camera=None,camera_id=None):
         ident=int(camera["id"] if camera is not None else camera_id)
         if camera is not None and camera["enabled"]:

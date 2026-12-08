@@ -1,4 +1,6 @@
 """Independent observation-only recognition service. Never expose to a LAN."""
+import asyncio
+import logging
 import hmac
 import ipaddress
 import os
@@ -19,21 +21,48 @@ def record_plate(plate,zone,direction,camera_id,confidence,evidence_jpeg=None):
     return storage.log_event(plate,zone,confidence,camera_id,"CAMERA",direction,evidence_jpeg=evidence_jpeg)
 
 
-def make_app(recognizer=None,manager=None):
-    engine=recognizer or Recognizer()
-    cameras=manager or CameraManager(engine,record_plate,storage.visitor_permit_token)
+def make_app(recognizer=None,manager=None,sql_runtime=None):
+    engine=sql_runtime.manager.recognizer if sql_runtime else recognizer or Recognizer()
+    cameras=sql_runtime.manager if sql_runtime else manager or CameraManager(engine,record_plate,storage.visitor_permit_token)
 
     @asynccontextmanager
     async def lifespan(app):
-        if os.getenv("LPR_DEPLOYMENT_MODE","bench")!="bench":
-            raise RuntimeError("Production service not yet accepted")
         settings()
-        storage.init_db()
-        for camera in storage.rows("SELECT * FROM cameras WHERE enabled=1"):
-            cameras.restart(camera=camera)
+        task=None
+        stop=asyncio.Event()
+        if sql_runtime:
+            if os.getenv("LPR_DEPLOYMENT_MODE")!="integration":
+                raise RuntimeError("SQL worker requires explicit integration mode")
+            await asyncio.to_thread(sql_runtime.reconcile)
+            async def watchdog():
+                elapsed=0
+                while not stop.is_set():
+                    try:
+                        await asyncio.wait_for(stop.wait(),5)
+                        break
+                    except asyncio.TimeoutError:
+                        pass
+                    try:
+                        await asyncio.to_thread(sql_runtime.reconcile)
+                        elapsed+=5
+                        if elapsed>=3600:
+                            await asyncio.to_thread(sql_runtime.maintenance)
+                            elapsed=0
+                    except Exception:
+                        logging.getLogger("sander-lpr.recognition").error("SQL_WORKER_MAINTENANCE_FAILED")
+            task=asyncio.create_task(watchdog())
+        else:
+            if os.getenv("LPR_DEPLOYMENT_MODE","bench")!="bench":
+                raise RuntimeError("Production service not yet accepted")
+            storage.init_db()
+            for camera in storage.rows("SELECT * FROM cameras WHERE enabled=1"):
+                cameras.restart(camera=camera)
         try:
             yield
         finally:
+            stop.set()
+            if task:
+                await task
             cameras.shutdown()
 
     app=FastAPI(lifespan=lifespan,docs_url=None,redoc_url=None,openapi_url=None)
@@ -75,6 +104,7 @@ def make_app(recognizer=None,manager=None):
 
     @app.post("/internal/cameras/{camera_id}/stop",dependencies=[Depends(internal_auth)])
     def stop(camera_id:int):
+        if sql_runtime:raise HTTPException(409,"Use SQL camera configuration")
         try:
             cameras.restart(camera_id=camera_id)
         except RuntimeError:
@@ -83,6 +113,7 @@ def make_app(recognizer=None,manager=None):
 
     @app.post("/internal/cameras/{camera_id}/start",dependencies=[Depends(internal_auth)])
     def start(camera_id:int):
+        if sql_runtime:raise HTTPException(409,"Use SQL camera configuration")
         camera=storage.one("SELECT * FROM cameras WHERE id=?",(camera_id,))
         if not camera or not camera["enabled"]:
             raise HTTPException(404,"Enabled camera not found")

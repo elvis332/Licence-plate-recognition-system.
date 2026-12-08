@@ -132,3 +132,13 @@ def test_sqlserver_migrations_and_repository():
               "source_secret_ref":None,"roi_left":0,"roi_top":0,"roi_width":100,"roi_height":100},front)
         assert changed["id"]==front
         assert repo.event_history("test-admin",{"zone":"FRONT"})["total"]>0
+
+        from backend.app.sql_host import create_management_app
+        management=create_management_app(repo,SyntheticEMS(),ems_login_path="/ems/login")
+        with TestClient(management) as browser:
+            assert browser.get("/api/public-config").json()["identity"]=="EMS"
+            assert browser.get("/api/vehicles").status_code==401
+            assert browser.post("/api/login",json={"username":"admin","password":"test"}).status_code==404
+            browser.cookies.set("ci-session","admin")
+            assert browser.get("/api/overview").status_code==200
+            assert len(browser.get("/api/access-points").json())==3
