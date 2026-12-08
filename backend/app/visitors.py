@@ -110,6 +110,7 @@ def expire_requests(conn,at):
 
 def pending_request(conn,plate,origin,event_id=None,camera_id=None,at=None):
     at=at or now()
+    plate=plate_key(plate)
     expire_requests(conn,at)
     # Existing permanent registration always wins, even if revoked/expired.
     if conn.execute("SELECT id FROM vehicles WHERE plate=?",(plate,)).fetchone() or active_permit(conn,plate,at):

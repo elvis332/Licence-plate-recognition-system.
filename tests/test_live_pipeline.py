@@ -78,3 +78,32 @@ def test_stale_or_invalidated_preview_is_not_returned():
     worker._invalidate("RECONNECTING", "READ_FAILED")
     assert worker.jpeg() is None
     assert worker.info()["reconnect_count"] == 1
+
+def test_visitor_approval_rearms_two_fresh_votes_without_sixty_second_wait(monkeypatch):
+    from backend.app import cameras as module
+    from backend.app.recognition import PlateMatch
+    monkeypatch.delenv("LPR_CAPTURE_ONLY",raising=False)
+    clock=[100.]
+    token=[None]
+    calls=[0]
+    recorded=[]
+    monkeypatch.setattr(module,"time",SimpleNamespace(monotonic=lambda:clock[0]))
+    frame=np.zeros((80,120,3),dtype=np.uint8)
+    class Stop:
+        def is_set(self):return calls[0]>=5
+        def wait(self,seconds):
+            calls[0]+=1
+            clock[0]+=1
+            if calls[0]==2: token[0]=7
+            worker.last_frame_monotonic=clock[0]
+            worker._latest=(calls[0]+1,0,clock[0],frame)
+    def write(*args):
+        recorded.append((calls[0],token[0]))
+        return {"visitor_permit_id":token[0]}
+    worker=module.CameraWorker({"id":1,"zone":"FRONT","source":"0"},
+        SimpleNamespace(recognize=lambda f:[PlateMatch("ABC1234",.95)]),write,permit_token=lambda p:token[0])
+    worker.stop_event=Stop()
+    worker.last_frame_monotonic=clock[0]
+    worker._latest=(1,0,clock[0],frame)
+    worker._analyze()
+    assert recorded==[(1,None),(3,7)]

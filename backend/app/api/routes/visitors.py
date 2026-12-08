@@ -79,6 +79,7 @@ def approve(ident:int,data:v.Approval,session=Depends(require_operator)):
 
 @router.post("/requests/{ident}/deny")
 def deny(ident:int,data:Denial,session=Depends(require_operator)):
+    if not data.reason.strip(): raise HTTPException(422,"Denial reason required")
     with storage.db() as conn:
         conn.execute("BEGIN IMMEDIATE")
         if conn.execute("""UPDATE visitor_requests SET status='DENIED',resolved_by=?,resolved_at=?,reason=?
