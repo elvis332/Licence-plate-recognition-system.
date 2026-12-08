@@ -4,11 +4,11 @@ import { Camera, CheckCircle2, CircleAlert, Info, LockKeyhole, RefreshCw, Server
 import { t, dateDisplay, statusColors } from '../i18n.js'
 import { Tag, Empty } from '../components/Common.jsx'
 
-export default function SystemPage({lang,overview,cameras,accessPoints,load,lastUpdate,connectionFailed,session}){
+export default function SystemPage({lang,overview,cameras,accessPoints,load,lastUpdate,connectionFailed,session,sqlMode}){
   const health=overview.diagnostics
   const fresh=!!lastUpdate&&!connectionFailed
   return <>
-          {session?.role==='ADMIN'&&<SafetyPanel lang={lang} session={session}/>}
+          {!sqlMode&&session?.role==='ADMIN'&&<SafetyPanel lang={lang} session={session}/>}
           <div className="system-grid"><section className="panel system-card"><span className="system-icon tone-blue"><Server size={22}/></span><h3>{t('systemReady',lang)}</h3><Tag tone={fresh?'good':'warn'} icon={fresh?CheckCircle2:CircleAlert}>{t(fresh?'operational':'dataUnavailable',lang)}</Tag><p>{t('local',lang)} · FastAPI</p></section>
             <section className="panel system-card"><span className="system-icon tone-purple"><ScanLine size={22}/></span><h3>{t('ocrStatus',lang)}</h3><Tag tone={overview.ocr_status==='OK'?'good':'warn'} icon={overview.ocr_status==='OK'?CheckCircle2:CircleAlert}>{t(overview.ocr_status==='OK'?'ocrReady':overview.ocr_status==='ERROR'?'ocrFailed':overview.ocr_installed?'ocrNotTested':'notInstalled',lang)}</Tag><p>RapidOCR / ONNX Runtime</p></section>
             <section className="panel system-card"><span className="system-icon tone-orange"><LockKeyhole size={22}/></span><h3>{t('integration',lang)}</h3><Tag tone="warn">{t('disconnected',lang)}</Tag><p>{t('noHardware',lang)}</p></section></div>

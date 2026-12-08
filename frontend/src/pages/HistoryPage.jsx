@@ -4,7 +4,7 @@ import {t} from '../i18n.js'
 import {request} from '../api.js'
 import EventTable from '../components/EventTable.jsx'
 const emptyFilters={plate:'',zone:'',direction:'',decision:'',source_kind:'',start:'',end:''}
-export default function HistoryPanel({lang,canExport}){
+export default function HistoryPanel({lang,canExport,sqlMode}){
   const [draft,setDraft]=useState(emptyFilters)
   const [filters,setFilters]=useState(emptyFilters)
   const [offset,setOffset]=useState(0)
@@ -42,10 +42,10 @@ export default function HistoryPanel({lang,canExport}){
   return <section className="panel recent-panel"><div className="panel-header"><div><h2>{t('activity',lang)}</h2><p>{t('historyHint',lang)}</p></div><button className="button secondary small" onClick={()=>setReload(v=>v+1)}><RefreshCw size={15}/>{t('refresh',lang)}</button></div>
     <form className="history-filters" onSubmit={apply}>
       <label className="field"><span>{t('plate',lang)}</span><input maxLength={16} value={draft.plate} onChange={e=>setDraft({...draft,plate:e.target.value})} placeholder="ABC-1234"/></label>
-      {options('zone',[['B1','b1'],['FRONT','front']])}
+      {options('zone',sqlMode?[['B1','b1'],['FRONT','front'],['B1_CAR','B1_CARLane'],['B1_MOTO','B1_MOTOLane']]:[['B1','b1'],['FRONT','front']])}
       {options('direction',[['ENTRY','entry'],['EXIT','exit'],['UNSPECIFIED','unassigned']])}
       {options('decision',[['AUTHORIZED','authorized'],['DENIED','unauthorized'],['UNVERIFIED','unverifiedDecision']])}
-      {options('source_kind',[['CAMERA','live'],['TEST','test']])}
+      {!sqlMode&&options('source_kind',[['CAMERA','live'],['TEST','test']])}
       <label className="field"><span>{t('fromDate',lang)}</span><input type="date" value={draft.start} onChange={e=>setDraft({...draft,start:e.target.value})}/></label>
       <label className="field"><span>{t('toDate',lang)}</span><input type="date" value={draft.end} onChange={e=>setDraft({...draft,end:e.target.value})}/></label>
       <div className="table-actions"><button className="button primary" type="submit"><Search size={15}/>{t('filter',lang)}</button><button type="button" className="button secondary" onClick={clear}>{t('clearFilters',lang)}</button></div>

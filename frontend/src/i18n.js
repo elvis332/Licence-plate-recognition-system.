@@ -10,7 +10,7 @@ export const dateDisplay = (iso,lang) => {
   }).formatToParts(d).map(p=>[p.type,p.value]))
   return parts.year+'/'+parts.month+'/'+parts.day+' '+parts.hour+':'+parts.minute+':'+parts.second
 }
-export const zoneLabel = (z,lang) => z==='B1' ? t('b1',lang) : z==='FRONT' ? t('front',lang) : t('both',lang)
+export const zoneLabel = (z,lang) => z==='B1' ? t('b1',lang) : z==='FRONT' ? t('front',lang) : z==='B1_CAR'||z==='B1_MOTO' ? t(z+'Lane',lang) : z==='BOTH'?t('both',lang):t('unverifiedDecision',lang)
 export const dirLabel = (d,lang) => t(d==='ENTRY'?'entry':d==='EXIT'?'exit':'unassigned',lang)
 export const statusColors = {LIVE:'good',VIDEO_ONLY:'warn',STALE:'warn',CONNECTING:'warn',RECONNECTING:'warn',EVENT_ERROR:'bad',STOPPING:'warn',STOPPED:'bad',OCR_ERROR:'bad',OFFLINE:'bad',DISABLED:'muted'}
 

@@ -1,4 +1,8 @@
 export const MESSAGES = {
+  emsSignIn:['EMS sign-in required','須登入 EMS'],
+  emsSignInHint:['Use the existing EMS session. LPR has no separate production password.','沿用 EMS 登入工作階段，正式車牌系統不另設密碼。'],
+  openEMS:['Open EMS','開啟 EMS'],emsAccountsHint:['Assign LPR roles to existing EMS users; account creation and password changes remain in EMS.','為既有 EMS 帳號指派車牌權限；帳號建立與密碼變更仍由 EMS 處理。'],
+  secretRef:['IT camera secret reference','IT 攝影機密鑰參照'],secretKeep:['Leave blank to keep the existing secret reference.','留空保留既有密鑰參照。'],secretHint:['Enter the IT-approved secret reference name, not a password or URL.','輸入 IT 核准的密鑰參照名稱，不輸入密碼或網址。'],
   unverifiedDecision:['Unverified','未確認'],
   visitors:['Visitors & reception','訪客與接待'],
   visitorsHint:['Temporary permissions and reception approval. No physical gate commands.','臨時通行權限與接待審核。未發送實體閘門指令。'],
