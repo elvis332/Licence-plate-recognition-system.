@@ -1,3 +1,7 @@
+# Historical handover v0.11 — superseded
+
+**Do not follow the old SQLite server instructions.** The current handover is [VALEN_HANDOVER_V4.md](VALEN_HANDOVER_V4.md).
+
 # Sander LPR v0.11 — Valen IT handover
 ## Reference and scope
 Based on uploaded Factory EMS Developer Guide v0.3 (2026-10-07, Valen),

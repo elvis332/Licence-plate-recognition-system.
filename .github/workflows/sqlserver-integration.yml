@@ -5,6 +5,10 @@ on:
     paths:
       - 'sql/**'
       - 'backend/app/sqlserver.py'
+      - 'backend/app/sql_*.py'
+      - 'backend/app/recognition_service.py'
+      - 'frontend/**'
+      - 'scripts/start_sql_*.py'
       - 'backend/app/lane_policy.py'
       - 'tests/test_sqlserver_integration.py'
       - '.github/workflows/sqlserver-integration.yml'
@@ -26,6 +30,17 @@ jobs:
           sudo apt-get update -q
           sudo ACCEPT_EULA=Y apt-get install -y msodbcsql18 unixodbc-dev
           python -m pip install -r requirements-sqlserver.txt pytest httpx
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build SQL-mode frontend and install Chromium test tools
+        run: |
+          cd frontend
+          npm install --no-audit --no-fund
+          npm run build
+          cd ..
+          python -m pip install playwright
+          python -m playwright install --with-deps chromium
       - name: Start disposable SQL Server 2022
         shell: bash
         run: |
@@ -41,6 +56,7 @@ jobs:
       - name: Test migrations and repository on isolated database
         env:
           LPR_DISPOSABLE_SQL_TEST: '1'
+          LPR_SQL_BROWSER_TEST: '1'
         run: python -m pytest -q tests/test_sqlserver_integration.py
       - name: Remove disposable database container
         if: always()

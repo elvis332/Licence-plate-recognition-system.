@@ -1,6 +1,6 @@
 # Sander Facility Engineering — Parking Access Intelligence
 
-**v0.13 integrated observation-only bench candidate. Not a production release.** See [deployment readiness and blockers](docs/DEPLOYMENT_CANDIDATE_V013.md). Production requires SanderLPR SQL Server and shared EMS authentication; the current bench uses SQLite and local accounts. The production preflight intentionally refuses installation.
+**v4.0.0 — IT integration and observation-only review candidate. Not an automatic gate-control release.** Start with [Valen's bilingual handover](docs/VALEN_HANDOVER_V4.md). SQLite remains the local bench only; the separate SQL management and recognition applications use SanderLPR. The actual EMS session adapter, approved server configuration, and physical commissioning remain required. Historical v0.x notes below are superseded by the v4 handover.
 Following Sander IT's prior engineering conventions: React/Vite in frontend/, FastAPI in backend/app/api/, built frontend/dist served via a local frontend service with /api proxy, tests, and a controlled deployment process.
 
 ## Current functions
@@ -14,7 +14,7 @@ Following Sander IT's prior engineering conventions: React/Vite in frontend/, Fa
 
 ```powershell
 cd "C:\Users\Elvis\OneDrive - Energy Focus Inc\Desktop\Sander-LPR"
-git pull origin main
+git pull --ff-only origin feature/deployment-candidate-v0.13
 powershell -ExecutionPolicy Bypass -File .\scripts\start_local.ps1
 ```
 
@@ -66,7 +66,7 @@ tests/                     Backend and safety tests
 
 - Never expose LPR_LOCAL_NO_AUTH=true to the factory LAN. The pilot is localhost-only.
 - User/role authentication, HTTPS, secure camera network, DB backups, privacy and retention need IT approval before production.
-- Camera stream credentials must not enter GitHub. Plate images are processed in memory; records have configurable retention (30 days default).
+- Camera stream credentials must not enter GitHub. Plate images are processed in memory; events default to indefinite retention; private opt-in crops default to 180 days.
 - The B1 rolling shutter exists but is not interfaced. The front barrier is proposed. Both remain hardware-disconnected.
 - Real-world Taiwanese plate accuracy and any final gate-controller safety integration are **not commissioned**.
 - Camera direction remains UNSPECIFIED until field of view verifies entry versus exit.

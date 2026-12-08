@@ -64,3 +64,18 @@ def test_three_service_bench_preflight_does_not_unlock_production(tmp_path,clean
     with (tmp_path/".env").open("a") as f:
         f.write("LPR_RECOGNITION_PORT=8001\n")
     assert not check(tmp_path,bench_services=True)["ok"]
+
+def test_sql_review_preflight_requires_configuration_and_never_unlocks_production(tmp_path,clean_env):
+    (tmp_path/"frontend/dist").mkdir(parents=True)
+    (tmp_path/"frontend/dist/index.html").write_text("built")
+    env=tmp_path/".env"
+    env.write_text("LPR_DEPLOYMENT_MODE=integration\nLPR_LOCAL_NO_AUTH=false\n")
+    assert not check(tmp_path,integration_review=True)["ok"]
+    env.write_text(
+        "LPR_DEPLOYMENT_MODE=integration\nLPR_LOCAL_NO_AUTH=false\nLPR_RECOGNITION_MODE=service\n"
+        "LPR_API_PORT=8001\nLPR_WEB_PORT=5174\nLPR_RECOGNITION_PORT=8002\n"
+        "LPR_RECOGNITION_SERVICE_TOKEN="+"A"*40+"\nLPR_SQLSERVER_CONNECTION_STRING=synthetic-test\n"
+        "LPR_EMS_ADAPTER_MODULE=approved_adapter\nLPR_EMS_LOGIN_PATH=/ems/login\n"
+        "LPR_STORE_CROPS=true\nLPR_CROP_DIR="+str(tmp_path/"crops")+"\n")
+    assert check(tmp_path,integration_review=True)["ok"]
+    assert not check(tmp_path,server=True)["ok"]

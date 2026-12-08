@@ -153,3 +153,58 @@ def test_sqlserver_migrations_and_repository():
         assert repo.alarms("test-admin")[0]["cleared_at"]
         repo.sync_alerts({"camera:1:OFFLINE":"critical"})
         assert len(repo.alarms("test-admin"))==2
+
+    if os.getenv("LPR_SQL_BROWSER_TEST")=="1":
+        # End-to-end React + real SQL; synthetic cookie only within isolated CI.
+        import socket
+        import threading
+        import time
+        import uvicorn
+        from playwright.sync_api import sync_playwright,expect
+        dist=Path(__file__).resolve().parents[1]/"frontend/dist"
+        app=create_management_app(repo,SyntheticEMS(),ems_login_path="/ems/login",dist=dist)
+        sock=socket.socket()
+        sock.bind(("127.0.0.1",0))
+        port=sock.getsockname()[1]
+        server=uvicorn.Server(uvicorn.Config(app,log_level="error",access_log=False))
+        thread=threading.Thread(target=lambda:server.run(sockets=[sock]),daemon=True)
+        thread.start()
+        try:
+            deadline=time.monotonic()+10
+            while not server.started and time.monotonic()<deadline:time.sleep(.05)
+            assert server.started
+            url=f"http://127.0.0.1:{port}"
+            with sync_playwright() as pw:
+                browser=pw.chromium.launch()
+                context=browser.new_context()
+                page=context.new_page()
+                errors=[]
+                page.on("pageerror",lambda e:errors.append(str(e)))
+                page.goto(url)
+                expect(page.get_by_role("heading",name="EMS sign-in required")).to_be_visible()
+                assert page.locator('input[type=password]').count()==0
+                context.add_cookies([{"name":"ci-session","value":"admin","url":url}])
+                page.reload()
+                expect(page.get_by_role("heading",name="Access Control Center",exact=True)).to_be_visible()
+                nav=page.get_by_role("navigation",name="Navigation")
+                nav.get_by_role("button",name="Accounts & audit",exact=True).click()
+                expect(page.get_by_role("heading",name="LPR permissions")).to_be_visible()
+                expect(page.get_by_role("heading",name="Retention policy")).to_be_visible()
+                nav.get_by_role("button",name="System Health",exact=True).click()
+                expect(page.get_by_role("heading",name="Operational alarm centre")).to_be_visible()
+                nav.get_by_role("button",name="Cameras",exact=True).click()
+                page.get_by_role("button",name="Add camera",exact=True).first.click()
+                expect(page.get_by_label("IT camera secret reference",exact=False)).to_be_visible()
+                page.keyboard.press("Escape")
+                assert not errors,errors
+                context.clear_cookies()
+                context.add_cookies([{"name":"ci-session","value":"query","url":url}])
+                page.reload()
+                expect(page.get_by_role("heading",name="Access Control Center",exact=True)).to_be_visible()
+                expect(nav.get_by_role("button",name="Accounts & audit",exact=True)).to_have_count(0)
+                context.close()
+                browser.close()
+        finally:
+            server.should_exit=True
+            thread.join(10)
+            sock.close()
