@@ -36,7 +36,7 @@ def test_sqlserver_migrations_and_repository():
     finally:
         setup.close()
     repo=SQLServerRepository(connect)
-    assert repo.readiness()=={"schema_version":4,"ready":True}
+    assert repo.readiness()=={"schema_version":5,"ready":True}
     assert repo.role("missing") is None
     with pytest.raises(PermissionError):
         repo.vehicles("missing")
@@ -142,3 +142,14 @@ def test_sqlserver_migrations_and_repository():
             browser.cookies.set("ci-session","admin")
             assert browser.get("/api/overview").status_code==200
             assert len(browser.get("/api/access-points").json())==3
+
+        repo.sync_alerts({"camera:1:OFFLINE":"critical"})
+        repo.sync_alerts({"camera:1:OFFLINE":"critical"})
+        alerts=repo.alarms("test-admin")
+        assert len(alerts)==1 and not alerts[0]["cleared_at"]
+        repo.acknowledge_alarm("test-admin",alerts[0]["id"])
+        assert repo.alarms("test-admin")[0]["acknowledged_by"]=="test-admin"
+        repo.sync_alerts({})
+        assert repo.alarms("test-admin")[0]["cleared_at"]
+        repo.sync_alerts({"camera:1:OFFLINE":"critical"})
+        assert len(repo.alarms("test-admin"))==2

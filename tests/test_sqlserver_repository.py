@@ -13,7 +13,7 @@ class Connection:
         self.calls.append((sql,params))
         return self
     def fetchone(self):
-        return (self.name,) if self.calls[-1][0]=="SELECT DB_NAME()" else (4,)
+        return (self.name,) if self.calls[-1][0]=="SELECT DB_NAME()" else (5,)
     def commit(self):self.committed=True
     def rollback(self):self.rolled_back=True
     def close(self):self.closed=True
@@ -27,5 +27,5 @@ def test_refuses_ems_database_before_application_queries():
 
 def test_schema_readiness_transaction():
     c=Connection("SanderLPR")
-    assert SQLServerRepository(lambda:c).readiness()=={"schema_version":4,"ready":True}
+    assert SQLServerRepository(lambda:c).readiness()=={"schema_version":5,"ready":True}
     assert c.committed and c.closed and not c.rolled_back

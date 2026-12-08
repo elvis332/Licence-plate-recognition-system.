@@ -70,7 +70,7 @@ class SQLServerRepository(VisitorRepository):
     def readiness(self):
         with self.transaction() as cur:
             version=cur.execute("SELECT MAX(version) FROM dbo.schema_migrations").fetchone()[0]
-            return {"schema_version":int(version or 0),"ready":bool(version and version>=4)}
+            return {"schema_version":int(version or 0),"ready":bool(version and version>=5)}
 
     def role(self, verified_ems_user_id):
         # Callers must first verify the current EMS identity/session.
@@ -375,3 +375,32 @@ class SQLServerRepository(VisitorRepository):
                 COALESCE(SUM(CASE WHEN decision='DENIED' THEN 1 ELSE 0 END),0) AS denied_24h
                 FROM dbo.events WHERE occurred_at>=DATEADD(hour,-24,SYSDATETIMEOFFSET())"""))
             return {**row,"registered_vehicles":count}
+
+    def sync_alerts(self,current):
+        with self.transaction() as cur:
+            lock=cur.execute("DECLARE @r int; EXEC @r=sys.sp_getapplock @Resource='LPR_ALERTS',@LockMode='Exclusive',@LockOwner='Transaction',@LockTimeout=3000; SELECT @r").fetchone()
+            if not lock or lock[0]<0:raise RuntimeError("Alert journal unavailable")
+            active={r["alert_key"]:r["id"] for r in self._records(cur.execute("SELECT id,alert_key FROM dbo.operational_alerts WHERE cleared_at IS NULL"))}
+            for key,severity in current.items():
+                if key in active:cur.execute("UPDATE dbo.operational_alerts SET last_at=SYSDATETIMEOFFSET(),severity=? WHERE id=?",severity,active[key])
+                else:cur.execute("INSERT dbo.operational_alerts(alert_key,severity,first_at,last_at) VALUES(?,?,SYSDATETIMEOFFSET(),SYSDATETIMEOFFSET())",key,severity)
+            for key,ident in active.items():
+                if key not in current:cur.execute("UPDATE dbo.operational_alerts SET cleared_at=SYSDATETIMEOFFSET() WHERE id=?",ident)
+
+    def alarms(self,actor):
+        with self.transaction() as cur:
+            if not cur.execute("SELECT role FROM dbo.lpr_permissions WHERE ems_user_id=?",actor).fetchone():
+                raise PermissionError("LPR permission required")
+            return self._records(cur.execute("""SELECT TOP 200 id,alert_key,severity,
+            CONVERT(varchar(40),first_at,127) AS first_at,CONVERT(varchar(40),last_at,127) AS last_at,
+            CONVERT(varchar(40),cleared_at,127) AS cleared_at,acknowledged_by,
+            CONVERT(varchar(40),acknowledged_at,127) AS acknowledged_at FROM dbo.operational_alerts
+            ORDER BY CASE WHEN cleared_at IS NULL THEN 0 ELSE 1 END,id DESC"""))
+
+    def acknowledge_alarm(self,actor,ident):
+        with self.transaction() as cur:
+            self._require_admin(cur,actor)
+            if cur.execute("""UPDATE dbo.operational_alerts SET acknowledged_by=?,acknowledged_at=SYSDATETIMEOFFSET()
+              WHERE id=? AND cleared_at IS NULL AND acknowledged_at IS NULL""",actor,ident).rowcount!=1:
+                raise ValueError("Alarm unavailable or already acknowledged")
+            self._audit(cur,actor,"ALARM_ACK",ident)

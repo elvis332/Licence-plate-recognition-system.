@@ -4,6 +4,7 @@ Used through explicit dependency injection in an isolated integration host.
 from datetime import datetime,timezone
 from pathlib import Path
 import re
+import time
 import uuid
 from urllib.parse import urlsplit
 from . import evidence
@@ -22,6 +23,8 @@ class SQLRecognitionRuntime:
         self.anchor=self.crop_dir.parent/"unused.sqlite3"
         self.manager=CameraManager(recognizer or Recognizer(),self.record,repo.visitor_permit_token)
         self.config={}
+        self.fault_since={}
+        self.retry_after={}
 
     def record(self,plate,zone,direction,camera_id,confidence,jpeg=None):
         name=None
@@ -54,11 +57,28 @@ class SQLRecognitionRuntime:
             except RuntimeError:failures.append(ident)
         for ident,config in desired.items():
             state=self.manager.info(ident)
-            if self.config.get(ident)!=config or state["status"] in ("DISABLED","STOPPING","STOPPED"):
+            now=time.monotonic()
+            age=state.get("worker_age_seconds") or 0
+            stalled=age>60 and (state["status"]=="STALE" or
+                (state["status"]=="LIVE" and (state.get("analysis_age_seconds") or 0)>60))
+            if stalled:self.fault_since.setdefault(ident,now)
+            else:self.fault_since.pop(ident,None)
+            recover=stalled and now-self.fault_since[ident]>=10
+            if self.config.get(ident)!=config or state["status"] in ("DISABLED","STOPPING","STOPPED") or recover:
+                if now<self.retry_after.get(ident,0):
+                    failures.append(ident)
+                    continue
                 try:
                     self.manager.restart(camera=config)
                     self.config[ident]=config
-                except RuntimeError:failures.append(ident)
+                    self.fault_since.pop(ident,None)
+                    self.retry_after.pop(ident,None)
+                except RuntimeError:
+                    self.retry_after[ident]=now+15
+                    failures.append(ident)
+        if hasattr(self.repo,"sync_alerts"):
+            from .operational_alarms import collect
+            self.repo.sync_alerts(collect(list(desired.values()),self.manager.info,self.crop_dir,failures))
         return {"configured":len(desired),"configuration_errors":sorted(set(failures))}
     def maintenance(self):
         return self.repo.purge_retention(lambda name:evidence.remove(self.anchor,name))

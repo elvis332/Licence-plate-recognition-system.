@@ -4,13 +4,13 @@ from datetime import date, datetime, timedelta, timezone
 
 import sqlite3
 
-from fastapi import Depends
+from fastapi import Depends,HTTPException
 from fastapi.responses import JSONResponse
 
 from ... import storage
 
 from ..runtime import cameras, recognizer
-from ..security import require_auth
+from ..security import require_auth,require_admin
 from ...diagnostics import camera_diagnostics
 
 from fastapi import APIRouter
@@ -67,3 +67,18 @@ def health():
         return JSONResponse(status_code=503, content={"service":"sander-lpr","status":"degraded","mode":"OBSERVE_ONLY"})
     return {"service": "sander-lpr", "status": "ok", "mode": "OBSERVE_ONLY"}
 
+
+@router.get("/api/alarms")
+def alarms(session=Depends(require_auth)):
+    return storage.rows("SELECT * FROM operational_alerts ORDER BY CASE WHEN cleared_at IS NULL THEN 0 ELSE 1 END,id DESC LIMIT 200")
+
+@router.post("/api/alarms/{ident}/ack")
+def acknowledge(ident:int,session=Depends(require_admin)):
+    from ... import accounts,operational_alarms
+    with storage.db() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row=conn.execute("SELECT id FROM operational_alerts WHERE id=? AND cleared_at IS NULL AND acknowledged_at IS NULL",(ident,)).fetchone()
+        if not row:raise HTTPException(409,"Alarm unavailable or already acknowledged")
+        conn.execute("UPDATE operational_alerts SET acknowledged_by=?,acknowledged_at=? WHERE id=?",(session[2],operational_alarms.stamp(),ident))
+        accounts.audit(session[2],"ALARM_ACK",str(ident),200,conn)
+    return {"acknowledged":True}

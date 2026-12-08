@@ -294,4 +294,13 @@ def build_router(repo,identity_provider=None,evidence_reader=None,recognition_cl
         invoke(repo.save_retention,ctx[0].user_id,data.event_days,data.crop_days)
         return {"saved":True}
 
+    @router.get("/alarms")
+    def alarms(ctx=Depends(identity)):
+        return invoke(repo.alarms,ctx[0].user_id)
+
+    @router.post("/alarms/{ident}/ack")
+    def ack_alarm(ident:int,ctx=Depends(admin)):
+        invoke(repo.acknowledge_alarm,ctx[0].user_id,ident)
+        return {"acknowledged":True}
+
     return router

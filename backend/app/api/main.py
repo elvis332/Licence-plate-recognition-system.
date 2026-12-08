@@ -61,11 +61,28 @@ async def lifespan(app: FastAPI):
                 await asyncio.to_thread(storage.purge_old_events)
             except Exception:
                 logger.error("RETENTION_CLEANUP_FAILED")
+    from .. import operational_alarms
+    stop_alarms=asyncio.Event()
+    def poll_alarms():
+        configured=storage.rows("SELECT id,name,zone,enabled FROM cameras ORDER BY id")
+        current=operational_alarms.collect(configured,cameras.info,storage.DB_PATH)
+        with storage.db() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            operational_alarms.sync_sqlite(conn,current)
+    async def alarm_loop():
+        while not stop_alarms.is_set():
+            try:await asyncio.to_thread(poll_alarms)
+            except Exception:logger.error("ALARM_MONITOR_FAILED")
+            try:await asyncio.wait_for(stop_alarms.wait(),10)
+            except asyncio.TimeoutError:pass
+    alarm_task=asyncio.create_task(alarm_loop())
     cleanup_task=asyncio.create_task(retention_loop())
     logger.info('SERVICE_STARTED mode=OBSERVE_ONLY')
     try:
         yield
     finally:
+        stop_alarms.set()
+        await alarm_task
         cleanup_task.cancel()
         try:
             await cleanup_task
