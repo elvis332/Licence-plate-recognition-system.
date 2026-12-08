@@ -1,4 +1,5 @@
 export const MESSAGES = {
+  unverifiedDecision:['Unverified','未確認'],
   visitors:['Visitors & reception','訪客與接待'],
   visitorsHint:['Temporary permissions and reception approval. No physical gate commands.','臨時通行權限與接待審核。未發送實體閘門指令。'],
   gateSimulationSavedOnly:['Evaluation uses saved settings and grants, not unsaved form edits.','評估僅使用已儲存的策略與權限，不採用尚未儲存的修改。'],

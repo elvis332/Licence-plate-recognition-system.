@@ -44,7 +44,7 @@ export default function HistoryPanel({lang,canExport}){
       <label className="field"><span>{t('plate',lang)}</span><input maxLength={16} value={draft.plate} onChange={e=>setDraft({...draft,plate:e.target.value})} placeholder="ABC-1234"/></label>
       {options('zone',[['B1','b1'],['FRONT','front']])}
       {options('direction',[['ENTRY','entry'],['EXIT','exit'],['UNSPECIFIED','unassigned']])}
-      {options('decision',[['AUTHORIZED','authorized'],['DENIED','unauthorized']])}
+      {options('decision',[['AUTHORIZED','authorized'],['DENIED','unauthorized'],['UNVERIFIED','unverifiedDecision']])}
       {options('source_kind',[['CAMERA','live'],['TEST','test']])}
       <label className="field"><span>{t('fromDate',lang)}</span><input type="date" value={draft.start} onChange={e=>setDraft({...draft,start:e.target.value})}/></label>
       <label className="field"><span>{t('toDate',lang)}</span><input type="date" value={draft.end} onChange={e=>setDraft({...draft,end:e.target.value})}/></label>

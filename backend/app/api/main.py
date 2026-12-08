@@ -24,7 +24,7 @@ from .runtime import cameras, recognizer  # noqa: E402
 from .security import local_passwordless_mode, sessions, login_attempts  # noqa: E402
 from .routes import (  # noqa: E402
     auth, vehicles, cameras as camera_routes, history,
-    accounts as account_routes, reports as report_routes, recognition, system, gate_policy, lane_policy, visitors,
+    accounts as account_routes, reports as report_routes, recognition, system, gate_policy, lane_policy, visitors, safety,
 )
 
 logger = logging.getLogger("sander-lpr.api")
@@ -111,7 +111,7 @@ async def add_security_headers(request: Request, call_next):
     return response
 
 
-for router_module in (auth, vehicles, camera_routes, history, account_routes, report_routes, recognition, system, gate_policy, lane_policy, visitors):
+for router_module in (auth, vehicles, camera_routes, history, account_routes, report_routes, recognition, system, gate_policy, lane_policy, visitors, safety):
     app.include_router(router_module.router)
 
 

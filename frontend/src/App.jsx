@@ -197,7 +197,7 @@ export default function App(){
         {page==='activity'&&<HistoryPanel lang={lang} canExport={canOperate}/>}
         {page==='accounts'&&canManage&&<AccountsPanel lang={lang} session={session}/>}
         {page==='gatePolicy'&&canManage&&<GatePolicyPage lang={lang} session={session} vehicles={data.vehicles}/>} 
-        {page==='system'&&<SystemPage lang={lang} overview={overview} cameras={cameras} accessPoints={accessPoints} load={load} lastUpdate={lastUpdate} connectionFailed={connectionFailed}/>}
+        {page==='system'&&<SystemPage session={session} lang={lang} overview={overview} cameras={cameras} accessPoints={accessPoints} load={load} lastUpdate={lastUpdate} connectionFailed={connectionFailed}/>}
       </main>
       <footer><span>© SANDER ELECTRONIC · FACILITY ENGINEERING</span><span>{t('noPrivate',lang)} · v4.0 pilot</span></footer>
     </div>
