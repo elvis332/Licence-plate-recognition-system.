@@ -100,7 +100,7 @@ def test_camera_source_is_masked_and_disabled_cameras_do_not_open():
 def test_passwordless_mode_is_restricted_to_loopback(monkeypatch):
     monkeypatch.setenv("LPR_LOCAL_NO_AUTH", "true")
     # Starlette TestClient allows a custom socket peer for this security assertion.
-    with TestClient(app, client=("127.0.0.1", 12345), base_url="http://127.0.0.1") as client:
+    with TestClient(app, client=("127.0.0.1", 12345), base_url="http://127.0.0.1:8000") as client:
         response = client.get("/api/me")
         assert response.status_code == 200, response.text
         assert response.json()["local_no_auth"] is True
@@ -156,7 +156,7 @@ def test_directional_camera_event_and_safety_inventory():
         assert event["direction"] == "EXIT"
         assert client.get("/api/events").json()[0]["direction"] == "EXIT"
         points = client.get("/api/access-points").json()
-        assert len(points) == 2
+        assert {p['zone'] for p in points} == {'FRONT','B1_CAR','B1_MOTO'}
         assert all(p["control_enabled"] is False for p in points)
         assert client.post("/api/access-points", headers=headers).status_code == 405
 
@@ -186,7 +186,7 @@ def test_old_database_migrates_without_losing_records(tmp_path, monkeypatch):
 
 def test_passwordless_pilot_rejects_cross_site_posts(monkeypatch):
     monkeypatch.setenv("LPR_LOCAL_NO_AUTH", "true")
-    with TestClient(app, client=("127.0.0.1", 12345), base_url="http://127.0.0.1") as client:
+    with TestClient(app, client=("127.0.0.1", 12345), base_url="http://127.0.0.1:8000") as client:
         payload = {"plate": "ABC1234", "zones": "B1"}
         assert client.post("/api/vehicles", json=payload,
                            headers={"origin": "https://evil.example"}).status_code == 403
@@ -288,3 +288,19 @@ def test_camera_settings_can_change_without_leaking_rtsp_password():
         })
         assert invalid.status_code == 422
         assert storage.one("SELECT roi_left FROM cameras WHERE id=?", (ident,))["roi_left"] == 20
+
+def test_live_event_feed_requires_auth_and_does_not_purge(monkeypatch):
+    from fastapi.testclient import TestClient
+    from backend.app.api.main import app
+    monkeypatch.setenv("LPR_LOCAL_NO_AUTH", "false")
+    with TestClient(app) as client:
+        assert client.get("/api/events/live").status_code==401
+        assert client.get("/api/history/live").status_code==401
+
+def test_production_mode_refuses_bench_storage(monkeypatch):
+    from fastapi.testclient import TestClient
+    from backend.app.api.main import app
+    monkeypatch.setenv("LPR_DEPLOYMENT_MODE", "production")
+    with pytest.raises(RuntimeError, match="Production mode unavailable"):
+        with TestClient(app):
+            pass

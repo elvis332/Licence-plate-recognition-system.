@@ -42,7 +42,7 @@ def test_tracker_cooldown_expires():
 def test_split_groups_require_adjacency(monkeypatch):
     def run(x):
         engine = Recognizer()
-        monkeypatch.setattr(engine, "_crops", lambda frame:[frame])
+        monkeypatch.setattr(engine, "_crops", lambda frame, **kwargs:[frame])
         boxes = np.array([[[5,10],[45,10],[45,30],[5,30]],[[x,10],[x+60,10],[x+60,30],[x,30]]])
         monkeypatch.setattr(engine,"_get_engine",lambda:lambda frame:SimpleNamespace(
             txts=["ABC","1234"],scores=[.94,.91],boxes=boxes))
@@ -75,6 +75,8 @@ def test_benchmark_counts_positive_negative_and_errors(tmp_path):
             return []
     result=evaluate(manifest,Fake())
     assert result["overall"]["cases"]==3
+    assert result["overall"]["p95_latency_ms"] >= 0
+    assert result["conditions"]["night"]["p95_latency_ms"] >= 0
     assert result["overall"]["precision"]==.5
     assert result["overall"]["recall"]==.5
     assert result["overall"]["errors"]==1

@@ -95,7 +95,7 @@ def test_filtered_excel_pagination_taipei_date_formula_safe():
 
 def test_local_pilot_can_create_named_admin(monkeypatch):
     monkeypatch.setenv("LPR_LOCAL_NO_AUTH","true")
-    with TestClient(app,client=("127.0.0.1",12345),base_url="http://127.0.0.1") as client:
+    with TestClient(app,client=("127.0.0.1",12345),base_url="http://127.0.0.1:8000") as client:
         assert client.get("/api/me").json()["role"]=="ADMIN"
         resp=client.post("/api/users",json={"username":"facility","password":PASSWORD,"role":"ADMIN"})
         assert resp.status_code==201,resp.text

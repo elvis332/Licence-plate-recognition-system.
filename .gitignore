@@ -10,3 +10,12 @@ data/
 frontend/node_modules/
 frontend/.vite/
 frontend/public/sander-logo.png
+
+logs/
+services/
+_offline/wheels/
+_offline/requirements-verified.txt
+_offline/build-venv/
+_offline/model-cache/
+frontend/dist/
+release/
