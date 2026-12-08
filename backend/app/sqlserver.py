@@ -14,7 +14,9 @@ from .recognition import normalize_plate,is_valid_plate
 from .lane_policy import WorkSchedule, eligibility
 
 
-class SQLServerRepository:
+from .sql_visitors import VisitorRepository
+
+class SQLServerRepository(VisitorRepository):
     def __init__(self, connect=None):
         self._connect = connect or self._environment_connection
 
@@ -68,7 +70,7 @@ class SQLServerRepository:
     def readiness(self):
         with self.transaction() as cur:
             version=cur.execute("SELECT MAX(version) FROM dbo.schema_migrations").fetchone()[0]
-            return {"schema_version":int(version or 0),"ready":bool(version and version>=2)}
+            return {"schema_version":int(version or 0),"ready":bool(version and version>=3)}
 
     def role(self, verified_ems_user_id):
         # Callers must first verify the current EMS identity/session.
@@ -158,7 +160,8 @@ class SQLServerRepository:
                 raise ValueError("Invalid crop reference")
         when=occurred_at.astimezone(timezone.utc)
         with self.transaction() as cur:
-            prior=self._record(cur.execute("SELECT id,camera_id,plate,decision FROM dbo.events WITH (UPDLOCK,HOLDLOCK) WHERE observation_id=?",obs))
+            self._visitor_lock(cur)
+            prior=self._record(cur.execute("SELECT id,camera_id,plate,decision,visitor_permit_id FROM dbo.events WITH (UPDLOCK,HOLDLOCK) WHERE observation_id=?",obs))
             if prior:
                 if prior["camera_id"]!=camera_id or prior["plate"]!=plate:
                     raise ValueError("Observation identifier conflict")
@@ -171,13 +174,15 @@ class SQLServerRepository:
             cfg=WorkSchedule.model_validate_json(schedule["settings"]) if schedule else WorkSchedule()
             vehicle=self._record(cur.execute("SELECT active,expires_on,vehicle_kind,restricted_access FROM dbo.vehicles WITH (HOLDLOCK) WHERE plate=?",plate))
             # SQL schema uses lane restrictions, not the legacy bench zone field.
-            decision=eligibility(lane,cfg,when,vehicle)
+            decision,permit_id=(eligibility(lane,cfg,when,vehicle),None) if vehicle else self._visitor_eligibility(cur,plate,lane,cfg,when)
             days=cur.execute("SELECT crop_days FROM dbo.retention_settings WHERE id=1").fetchone()[0]
             expiry=(when+timedelta(days=days)).isoformat() if crop_name else None
-            ident=cur.execute("""INSERT dbo.events(observation_id,camera_id,plate,direction,decision,confidence,occurred_at,crop_relative_path,crop_expires_at,crop_status)
-                OUTPUT INSERTED.id VALUES(?,?,?,?,?,?,?,?,?,?)""",
-                obs,camera_id,plate,cam["direction"],decision,round(float(confidence),4),when.isoformat(),crop_name,expiry,"SAVED" if crop_name else "MISSING").fetchone()[0]
-            return {"id":int(ident),"camera_id":camera_id,"plate":plate,"decision":decision}
+            ident=cur.execute("""INSERT dbo.events(observation_id,camera_id,plate,direction,decision,confidence,occurred_at,crop_relative_path,crop_expires_at,crop_status,visitor_permit_id)
+                OUTPUT INSERTED.id VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+                obs,camera_id,plate,cam["direction"],decision,round(float(confidence),4),when.isoformat(),crop_name,expiry,"SAVED" if crop_name else "MISSING",permit_id).fetchone()[0]
+            if lane=="FRONT" and cam["direction"]=="ENTRY" and not vehicle and not permit_id and confidence>=.80 and abs((datetime.now(timezone.utc)-when).total_seconds())<=15:
+                self._request(cur,plate,"CAMERA",datetime.now(timezone.utc),int(ident),camera_id)
+            return {"id":int(ident),"camera_id":camera_id,"plate":plate,"decision":decision,"visitor_permit_id":permit_id}
 
     def recent_events(self,verified_ems_user_id,limit=200):
         with self.transaction() as cur:

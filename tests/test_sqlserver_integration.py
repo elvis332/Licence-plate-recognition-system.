@@ -36,7 +36,7 @@ def test_sqlserver_migrations_and_repository():
     finally:
         setup.close()
     repo=SQLServerRepository(connect)
-    assert repo.readiness()=={"schema_version":2,"ready":True}
+    assert repo.readiness()=={"schema_version":3,"ready":True}
     assert repo.role("missing") is None
     with pytest.raises(PermissionError):
         repo.vehicles("missing")
@@ -95,3 +95,20 @@ def test_sqlserver_migrations_and_repository():
         ident=created.json()["id"]
         assert client.delete(f"/api/cameras/{ident}",headers=headers).status_code==200
         assert any(c["id"]==ident and not c["enabled"] for c in client.get("/api/cameras").json())
+
+        from datetime import timezone
+        at=datetime.now(timezone.utc)
+        unknown=repo.record_observation(uuid.uuid4(),front,"XYZ5678",.95,at)
+        assert unknown["decision"]=="DENIED"
+        requests=client.get("/api/visitors").json()["requests"]
+        rid=next(r["id"] for r in requests if r["plate"]=="XYZ5678")
+        approved=client.post(f"/api/visitors/requests/{rid}/approve",json={"host":"Reception","category":"TAXI"},headers=headers)
+        assert approved.status_code==200,approved.text
+        pid=approved.json()["permit_id"]
+        assert repo.record_observation(uuid.uuid4(),front,"XYZ5678",.95,at)["decision"] in ("DENIED","AUTHORIZED")
+        assert repo.record_observation(uuid.uuid4(),front,"XYZ5678",.95,datetime.now(timezone.utc))["decision"]=="AUTHORIZED"
+        assert repo.record_observation(uuid.uuid4(),b1,"XYZ5678",.95,datetime.now(timezone.utc))["decision"]=="DENIED"
+        assert client.post(f"/api/visitors/permits/{pid}/revoke",headers=headers).status_code==200
+        assert repo.record_observation(uuid.uuid4(),front,"XYZ5678",.95,datetime.now(timezone.utc))["decision"]=="DENIED"
+        client.cookies.set("ci-session","query")
+        assert client.get("/api/visitors").status_code==403

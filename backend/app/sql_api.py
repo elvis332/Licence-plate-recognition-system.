@@ -212,4 +212,39 @@ def build_router(repo,identity_provider=None,evidence_reader=None):
     def audit(limit:int=100,ctx=Depends(admin)):
         return invoke(repo.audit_history,ctx[0].user_id,limit)
 
+    from .visitors import Permit,Approval
+    from .api.routes.visitors import Intercom,Denial,Capacity
+    @router.get("/visitors")
+    def visitor_dashboard(ctx=Depends(admin)):
+        return invoke(repo.visitor_dashboard,ctx[0].user_id)
+
+    @router.get("/visitors/pending-count")
+    def visitor_count(ctx=Depends(admin)):
+        d=invoke(repo.visitor_dashboard,ctx[0].user_id)
+        return {"pending":sum(r["effective_status"]=="PENDING" for r in d["requests"])}
+
+    @router.post("/visitors/intercom",status_code=201)
+    def visitor_intercom(data:Intercom,ctx=Depends(admin)):
+        return invoke(repo.visitor_change,ctx[0].user_id,"intercom",data.model_dump())
+
+    @router.post("/visitors/permits",status_code=201)
+    def visitor_permit(data:Permit,ctx=Depends(admin)):
+        return invoke(repo.visitor_change,ctx[0].user_id,"create",data.model_dump())
+
+    @router.post("/visitors/requests/{ident}/approve")
+    def visitor_approve(ident:int,data:Approval,ctx=Depends(admin)):
+        return invoke(repo.visitor_change,ctx[0].user_id,"approve",data.model_dump(),ident)
+
+    @router.post("/visitors/requests/{ident}/deny")
+    def visitor_deny(ident:int,data:Denial,ctx=Depends(admin)):
+        return invoke(repo.visitor_change,ctx[0].user_id,"deny",data.model_dump(),ident)
+
+    @router.post("/visitors/permits/{ident}/revoke")
+    def visitor_revoke(ident:int,ctx=Depends(admin)):
+        return invoke(repo.visitor_change,ctx[0].user_id,"revoke",None,ident)
+
+    @router.put("/visitors/parking/{kind}")
+    def visitor_capacity(kind:Literal["CAR","MOTORCYCLE"],data:Capacity,ctx=Depends(admin)):
+        return invoke(repo.visitor_change,ctx[0].user_id,"capacity",data.model_dump(),kind)
+
     return router
