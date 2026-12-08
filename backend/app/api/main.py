@@ -36,6 +36,8 @@ async def lifespan(app: FastAPI):
         raise RuntimeError("Production mode unavailable: SQL Server / EMS integration not accepted")
     password = os.getenv("LPR_ADMIN_PASSWORD", "")
     storage.init_db()
+    from ..gate_simulation import recover
+    recover()
     if not local_passwordless_mode() and not storage.one("SELECT id FROM users LIMIT 1") and (
             len(password) < 12 or password == "REPLACE_WITH_A_LONG_UNIQUE_PASSWORD"):
         raise RuntimeError("Create a named administrator or set a unique temporary bootstrap password")

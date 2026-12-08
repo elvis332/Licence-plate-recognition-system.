@@ -108,6 +108,8 @@ def init_db() -> None:
         """)
         from . import visitors
         visitors.init(conn)
+        from . import gate_simulation
+        gate_simulation.init(conn)
         # Additive migration: old registrations and observations are preserved.
         vehicle_columns = {row["name"] for row in conn.execute("PRAGMA table_info(vehicles)")}
         for field, definition in (
