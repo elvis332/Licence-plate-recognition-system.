@@ -33,6 +33,7 @@ class VehicleInput(BaseModel):
     owner:str=Field(min_length=1,max_length=200)
     owner_kind:Literal["EMPLOYEE","CUSTOMER"]
     vehicle_kind:Literal["CAR","MOTORCYCLE"]
+    zones:Literal["B1","FRONT","BOTH"]="BOTH"
     active:bool=True
     restricted_access:bool=False
     expires_on:date|None=None
@@ -40,7 +41,7 @@ class VehicleInput(BaseModel):
 class CameraInput(BaseModel):
     zone:Literal["FRONT","B1_CAR","B1_MOTO"]
     name:str=Field(min_length=1,max_length=100)
-    source_secret_ref:str=Field(min_length=1,max_length=256,pattern=r"^[A-Za-z0-9_.-]+$")
+    source_secret_ref:str|None=Field(default=None,min_length=1,max_length=256,pattern=r"^[A-Za-z0-9_.-]+$")
     direction:Literal["ENTRY","EXIT","UNSPECIFIED"]="UNSPECIFIED"
     enabled:bool=False
     roi_left:int=Field(default=0,ge=0,le=90)
@@ -56,7 +57,7 @@ class CameraInput(BaseModel):
 class RoleInput(BaseModel):
     role:Literal["QUERY","ADMIN"]|None
 
-def build_router(repo,identity_provider=None,evidence_reader=None):
+def build_router(repo,identity_provider=None,evidence_reader=None,recognition_client=None):
     provider=identity_provider or UnconfiguredIdentityProvider()
     router=APIRouter(prefix="/api")
 
@@ -98,7 +99,7 @@ def build_router(repo,identity_provider=None,evidence_reader=None):
 
     @router.get("/me")
     def me(ctx=Depends(identity)):
-        return {"authenticated":True,"username":ctx[0].user_id,"role":ctx[1],"csrf":ctx[0].csrf,"mode":"OBSERVE_ONLY","local_no_auth":False}
+        return {"authenticated":True,"username":ctx[0].user_id,"role":ctx[1],"csrf":ctx[0].csrf,"mode":"OBSERVE_ONLY","local_no_auth":False,"backend":"SQL_SERVER"}
 
     @router.get("/vehicles")
     def vehicles(ctx=Depends(identity)):
@@ -125,8 +126,8 @@ def build_router(repo,identity_provider=None,evidence_reader=None):
     def history_filters(plate:str=Query("",max_length=16),zone:Literal["FRONT","B1","B1_CAR","B1_MOTO"]|None=None,
                         direction:Literal["ENTRY","EXIT","UNSPECIFIED"]|None=None,
                         decision:Literal["AUTHORIZED","DENIED","UNVERIFIED"]|None=None,
-                        start:date|None=None,end:date|None=None):
-        return dict(plate=plate,zone=zone,direction=direction,decision=decision,start=start,end=end)
+                        source_kind:Literal["CAMERA","TEST"]|None=None,start:date|None=None,end:date|None=None):
+        return dict(plate=plate,zone=zone,direction=direction,decision=decision,source_kind=source_kind,start=start,end=end)
 
     @router.get("/history")
     @router.get("/history/live")
@@ -156,9 +157,42 @@ def build_router(repo,identity_provider=None,evidence_reader=None):
             raise HTTPException(404,"Evidence unavailable") from None
         return Response(content,media_type="image/jpeg",headers={"Cache-Control":"no-store"})
 
+    def camera_records(actor):
+        records=invoke(repo.cameras,actor)
+        for record in records:
+            status=recognition_client.info(record["id"]) if recognition_client else {"status":"OFFLINE","last_error_code":"RECOGNITION_SERVICE_UNAVAILABLE"}
+            record.update(status)
+            record["source_label"]="Configured secret reference"
+        return records
+
     @router.get("/cameras")
     def cameras(ctx=Depends(identity)):
-        return invoke(repo.cameras,ctx[0].user_id)
+        return camera_records(ctx[0].user_id)
+
+    @router.get("/cameras/{ident}/frame.jpg")
+    def frame(ident:int,ctx=Depends(identity)):
+        if not any(c["id"]==ident and c["enabled"] for c in invoke(repo.cameras,ctx[0].user_id)):
+            raise HTTPException(404,"Enabled camera not found")
+        content=recognition_client.jpeg(ident) if recognition_client else None
+        if not content:raise HTTPException(503,"Live preview unavailable")
+        return Response(content,media_type="image/jpeg",headers={"Cache-Control":"no-store"})
+
+    @router.get("/overview")
+    def overview(ctx=Depends(identity)):
+        from .diagnostics import camera_diagnostics
+        rows=camera_records(ctx[0].user_id)
+        by_id={c["id"]:c for c in rows}
+        health=camera_diagnostics(rows,by_id.__getitem__)
+        status=recognition_client.engine_status() if recognition_client else {"installed":False,"status":"SERVICE_UNAVAILABLE","last_inference_at":None}
+        return {**invoke(repo.overview_counts,ctx[0].user_id),"mode":"OBSERVE_ONLY","diagnostics":health,
+                "cameras":health["enabled"],"healthy_cameras":health["video_healthy"],
+                "ocr_installed":status["installed"],"ocr_status":status["status"],"ocr_last_inference_at":status.get("last_inference_at")}
+
+    @router.get("/access-points")
+    def access_points(ctx=Depends(identity)):
+        return [{"zone":l["id"],"equipment":"SITE_UNVERIFIED","integration":"NOT_CONNECTED","control_enabled":False,"schedule_mode":l["mode"]}
+                for l in schedules(ctx)["lanes"]]
+
 
     @router.post("/cameras",status_code=201)
     def create_camera(data:CameraInput,ctx=Depends(admin)):

@@ -70,7 +70,7 @@ class SQLServerRepository(VisitorRepository):
     def readiness(self):
         with self.transaction() as cur:
             version=cur.execute("SELECT MAX(version) FROM dbo.schema_migrations").fetchone()[0]
-            return {"schema_version":int(version or 0),"ready":bool(version and version>=3)}
+            return {"schema_version":int(version or 0),"ready":bool(version and version>=4)}
 
     def role(self, verified_ems_user_id):
         # Callers must first verify the current EMS identity/session.
@@ -78,7 +78,7 @@ class SQLServerRepository(VisitorRepository):
             row=cur.execute("SELECT role FROM dbo.lpr_permissions WHERE ems_user_id=?",verified_ems_user_id).fetchone()
             return row[0] if row else None
 
-    VEHICLE_COLUMNS = ("id,plate,owner,owner_kind,vehicle_kind,restricted_access,active,expires_on,"
+    VEHICLE_COLUMNS = ("id,plate,owner,owner_kind,vehicle_kind,restricted_access,active,expires_on,zones,"
                        "CONVERT(varchar(40),created_at,127) AS created_at,"
                        "CONVERT(varchar(40),updated_at,127) AS updated_at")
 
@@ -102,15 +102,17 @@ class SQLServerRepository(VisitorRepository):
             raise ValueError("Invalid vehicle flags")
         if expires is not None:
             expires=date.fromisoformat(str(expires))
-        values=(plate,owner,owner_kind,vehicle_kind,active,restricted,expires)
+        zones=vehicle.get("zones","BOTH")
+        if zones not in ("B1","FRONT","BOTH"):raise ValueError("Invalid access scope")
+        values=(plate,owner,owner_kind,vehicle_kind,active,restricted,expires,zones)
         with self.transaction() as cur:
             self._require_admin(cur,actor)
             if vehicle_id is None:
-                row=cur.execute("INSERT dbo.vehicles(plate,owner,owner_kind,vehicle_kind,active,restricted_access,expires_on) OUTPUT INSERTED.id VALUES(?,?,?,?,?,?,?)",*values).fetchone()
+                row=cur.execute("INSERT dbo.vehicles(plate,owner,owner_kind,vehicle_kind,active,restricted_access,expires_on,zones) OUTPUT INSERTED.id VALUES(?,?,?,?,?,?,?,?)",*values).fetchone()
                 vehicle_id=int(row[0])
                 action="VEHICLE_CREATE"
             else:
-                changed=cur.execute("UPDATE dbo.vehicles SET plate=?,owner=?,owner_kind=?,vehicle_kind=?,active=?,restricted_access=?,expires_on=?,updated_at=SYSDATETIMEOFFSET() WHERE id=?",*values,vehicle_id).rowcount
+                changed=cur.execute("UPDATE dbo.vehicles SET plate=?,owner=?,owner_kind=?,vehicle_kind=?,active=?,restricted_access=?,expires_on=?,zones=?,updated_at=SYSDATETIMEOFFSET() WHERE id=?",*values,vehicle_id).rowcount
                 if changed!=1:
                     raise LookupError("Vehicle not found")
                 action="VEHICLE_UPDATE"
@@ -172,14 +174,14 @@ class SQLServerRepository(VisitorRepository):
             lane=cam["access_point_id"]
             schedule=self._record(cur.execute("SELECT settings FROM dbo.lane_schedules WITH (HOLDLOCK) WHERE lane_id=?",lane))
             cfg=WorkSchedule.model_validate_json(schedule["settings"]) if schedule else WorkSchedule()
-            vehicle=self._record(cur.execute("SELECT active,expires_on,vehicle_kind,restricted_access FROM dbo.vehicles WITH (HOLDLOCK) WHERE plate=?",plate))
+            vehicle=self._record(cur.execute("SELECT active,expires_on,vehicle_kind,restricted_access,zones FROM dbo.vehicles WITH (HOLDLOCK) WHERE plate=?",plate))
             # SQL schema uses lane restrictions, not the legacy bench zone field.
             decision,permit_id=(eligibility(lane,cfg,when,vehicle),None) if vehicle else self._visitor_eligibility(cur,plate,lane,cfg,when)
             days=cur.execute("SELECT crop_days FROM dbo.retention_settings WHERE id=1").fetchone()[0]
             expiry=(when+timedelta(days=days)).isoformat() if crop_name else None
-            ident=cur.execute("""INSERT dbo.events(observation_id,camera_id,plate,direction,decision,confidence,occurred_at,crop_relative_path,crop_expires_at,crop_status,visitor_permit_id)
-                OUTPUT INSERTED.id VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
-                obs,camera_id,plate,cam["direction"],decision,round(float(confidence),4),when.isoformat(),crop_name,expiry,"SAVED" if crop_name else "MISSING",permit_id).fetchone()[0]
+            ident=cur.execute("""INSERT dbo.events(observation_id,camera_id,plate,direction,decision,confidence,occurred_at,crop_relative_path,crop_expires_at,crop_status,visitor_permit_id,lane_id)
+                OUTPUT INSERTED.id VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+                obs,camera_id,plate,cam["direction"],decision,round(float(confidence),4),when.isoformat(),crop_name,expiry,"SAVED" if crop_name else "MISSING",permit_id,lane).fetchone()[0]
             if lane=="FRONT" and cam["direction"]=="ENTRY" and not vehicle and not permit_id and confidence>=.80 and abs((datetime.now(timezone.utc)-when).total_seconds())<=15:
                 self._request(cur,plate,"CAMERA",datetime.now(timezone.utc),int(ident),camera_id)
             return {"id":int(ident),"camera_id":camera_id,"plate":plate,"decision":decision,"visitor_permit_id":permit_id}
@@ -215,6 +217,7 @@ class SQLServerRepository(VisitorRepository):
         offset=max(0,int(offset))
         clauses=["(r.event_days IS NULL OR e.occurred_at>=DATEADD(day,-r.event_days,SYSDATETIMEOFFSET()))"]
         args=[]
+        if filters.get("source_kind")=="TEST":clauses.append("1=0")
         plate=filters.get("plate")
         if plate:
             normalized=normalize_plate(plate)
@@ -223,7 +226,7 @@ class SQLServerRepository(VisitorRepository):
             clauses.append("e.plate LIKE ?")
             args.append("%"+normalized+"%")
         for key,column,allowed in (
-            ("zone","c.access_point_id",("FRONT","B1","B1_CAR","B1_MOTO")),
+            ("zone","e.lane_id",("FRONT","B1","B1_CAR","B1_MOTO")),
             ("direction","e.direction",("ENTRY","EXIT","UNSPECIFIED")),
             ("decision","e.decision",("AUTHORIZED","DENIED","UNVERIFIED")),
         ):
@@ -232,7 +235,7 @@ class SQLServerRepository(VisitorRepository):
                 if value not in allowed:
                     raise ValueError("Invalid filter")
                 if key=="zone" and value=="B1":
-                    clauses.append("c.access_point_id IN ('B1_CAR','B1_MOTO')")
+                    clauses.append("e.lane_id IN ('B1_CAR','B1_MOTO')")
                 else:
                     clauses.append(column+"=?")
                     args.append(value)
@@ -255,7 +258,7 @@ class SQLServerRepository(VisitorRepository):
                 raise PermissionError("LPR permission required")
             total=cur.execute("SELECT COUNT_BIG(*)"+source,*args).fetchone()[0]
             items=self._records(cur.execute("""SELECT e.id,e.camera_id,e.plate,e.direction,e.decision,e.confidence,
-                CONVERT(varchar(40),e.occurred_at,127) AS occurred_at,c.access_point_id AS zone,
+                CONVERT(varchar(40),e.occurred_at,127) AS occurred_at,COALESCE(e.lane_id,'UNVERIFIED') AS zone,
                 c.name AS camera_name,'CAMERA' AS source_kind,e.crop_status,
                 CAST(CASE WHEN e.crop_relative_path IS NOT NULL AND e.crop_expires_at>SYSDATETIMEOFFSET()
                 THEN 1 ELSE 0 END AS bit) AS has_crop"""+source+
@@ -288,12 +291,16 @@ class SQLServerRepository(VisitorRepository):
     def save_camera(self,actor,data,ident=None):
         lane=data["zone"]
         name=data["name"].strip()
-        ref=data["source_secret_ref"].strip()
-        if lane not in ("FRONT","B1_CAR","B1_MOTO") or not name or not ref or "://" in ref or "@" in ref:
+        ref=(data.get("source_secret_ref") or "").strip()
+        if lane not in ("FRONT","B1_CAR","B1_MOTO") or not name or (ident is None and not ref) or "://" in ref or "@" in ref:
             raise ValueError("Invalid camera or secret reference")
-        values=(lane,name,ref,data["direction"],data["enabled"],data["roi_left"],data["roi_top"],data["roi_width"],data["roi_height"])
         with self.transaction() as cur:
             self._require_admin(cur,actor)
+            if ident is not None and not ref:
+                old=cur.execute("SELECT source_secret_ref FROM dbo.cameras WHERE id=?",ident).fetchone()
+                if not old:raise LookupError("Camera not found")
+                ref=old[0]
+            values=(lane,name,ref,data["direction"],data["enabled"],data["roi_left"],data["roi_top"],data["roi_width"],data["roi_height"])
             if ident is None:
                 ident=cur.execute("""INSERT dbo.cameras(access_point_id,name,source_secret_ref,direction,enabled,roi_left,roi_top,roi_width,roi_height)
                     OUTPUT INSERTED.id VALUES(?,?,?,?,?,?,?,?,?)""",*values).fetchone()[0]
@@ -356,3 +363,15 @@ class SQLServerRepository(VisitorRepository):
                 WHERE r.id=1 AND r.event_days IS NOT NULL AND e.occurred_at<DATEADD(day,-r.event_days,SYSDATETIMEOFFSET())
                 AND e.crop_relative_path IS NULL""",max(1,min(batch,500)))
             return {"crops":len(rows),"events":cur.rowcount}
+
+    def overview_counts(self,actor):
+        with self.transaction() as cur:
+            if not cur.execute("SELECT role FROM dbo.lpr_permissions WHERE ems_user_id=?",actor).fetchone():
+                raise PermissionError("LPR permission required")
+            day=datetime.now(timezone(timedelta(hours=8))).date()
+            count=cur.execute("SELECT COUNT(*) FROM dbo.vehicles WHERE active=1 AND (expires_on IS NULL OR expires_on>=?)",day).fetchone()[0]
+            row=self._record(cur.execute("""SELECT COUNT(*) AS events_24h,
+                COALESCE(SUM(CASE WHEN decision='AUTHORIZED' THEN 1 ELSE 0 END),0) AS authorized_24h,
+                COALESCE(SUM(CASE WHEN decision='DENIED' THEN 1 ELSE 0 END),0) AS denied_24h
+                FROM dbo.events WHERE occurred_at>=DATEADD(hour,-24,SYSDATETIMEOFFSET())"""))
+            return {**row,"registered_vehicles":count}

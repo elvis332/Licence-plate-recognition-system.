@@ -36,7 +36,7 @@ def test_sqlserver_migrations_and_repository():
     finally:
         setup.close()
     repo=SQLServerRepository(connect)
-    assert repo.readiness()=={"schema_version":3,"ready":True}
+    assert repo.readiness()=={"schema_version":4,"ready":True}
     assert repo.role("missing") is None
     with pytest.raises(PermissionError):
         repo.vehicles("missing")
@@ -123,3 +123,12 @@ def test_sqlserver_migrations_and_repository():
         assert repo.purge_retention(removed.append)["crops"]>=1
         assert name in removed
         assert all(r["source_secret_ref"] for r in repo.recognition_config())
+
+        assert client.get("/api/overview").status_code==200
+        assert len(client.get("/api/access-points").json())==3
+        assert client.get("/api/history",params={"source_kind":"TEST"}).json()["total"]==0
+        # Moving a camera must not rewrite historical lane attribution.
+        changed=repo.save_camera("test-admin",{"zone":"B1_MOTO","name":"Moved","direction":"ENTRY","enabled":True,
+              "source_secret_ref":None,"roi_left":0,"roi_top":0,"roi_width":100,"roi_height":100},front)
+        assert changed["id"]==front
+        assert repo.event_history("test-admin",{"zone":"FRONT"})["total"]>0
