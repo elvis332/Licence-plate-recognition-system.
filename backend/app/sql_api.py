@@ -247,4 +247,17 @@ def build_router(repo,identity_provider=None,evidence_reader=None):
     def visitor_capacity(kind:Literal["CAR","MOTORCYCLE"],data:Capacity,ctx=Depends(admin)):
         return invoke(repo.visitor_change,ctx[0].user_id,"capacity",data.model_dump(),kind)
 
+    class RetentionInput(BaseModel):
+        event_days:int|None=Field(default=None,ge=1,le=36500)
+        crop_days:int=Field(default=180,ge=1,le=36500)
+
+    @router.get("/retention")
+    def retention(ctx=Depends(admin)):
+        return invoke(repo.retention,ctx[0].user_id)
+
+    @router.put("/retention")
+    def update_retention(data:RetentionInput,ctx=Depends(admin)):
+        invoke(repo.save_retention,ctx[0].user_id,data.event_days,data.crop_days)
+        return {"saved":True}
+
     return router

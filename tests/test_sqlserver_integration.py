@@ -112,3 +112,14 @@ def test_sqlserver_migrations_and_repository():
         assert repo.record_observation(uuid.uuid4(),front,"XYZ5678",.95,datetime.now(timezone.utc))["decision"]=="DENIED"
         client.cookies.set("ci-session","query")
         assert client.get("/api/visitors").status_code==403
+
+        client.cookies.set("ci-session","admin")
+        assert client.get("/api/retention").json()=={"event_days":None,"crop_days":180}
+        assert client.put("/api/retention",json={"crop_days":1,"event_days":None},headers=headers).status_code==200
+        old=datetime.fromisoformat("2026-01-01T00:00:00+00:00")
+        name="a"*32+".jpg"
+        repo.record_observation(uuid.uuid4(),front,"OLD1234",.95,old,name)
+        removed=[]
+        assert repo.purge_retention(removed.append)["crops"]>=1
+        assert name in removed
+        assert all(r["source_secret_ref"] for r in repo.recognition_config())

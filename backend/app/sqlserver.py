@@ -312,3 +312,47 @@ class SQLServerRepository(VisitorRepository):
             if cur.execute("UPDATE dbo.cameras SET enabled=0 WHERE id=?",ident).rowcount!=1:
                 raise LookupError("Camera not found")
             self._audit(cur,actor,"CAMERA_DISABLE",ident)
+
+    def recognition_config(self):
+        """Internal recognition service only. Never expose source references via user API."""
+        with self.transaction() as cur:
+            return self._records(cur.execute("""SELECT id,access_point_id AS zone,name,direction,enabled,source_secret_ref,
+                roi_left,roi_top,roi_width,roi_height FROM dbo.cameras WHERE enabled=1 ORDER BY id"""))
+
+    def visitor_permit_token(self,plate):
+        from .visitors import now
+        with self.transaction() as cur:
+            if cur.execute("SELECT id FROM dbo.vehicles WHERE plate=?",plate).fetchone():
+                return None
+            row=self._active_visitor(cur,plate,now())
+            return row["id"] if row else None
+
+    def retention(self,actor):
+        with self.transaction() as cur:
+            self._require_admin(cur,actor)
+            return self._record(cur.execute("SELECT event_days,crop_days FROM dbo.retention_settings WHERE id=1"))
+
+    def save_retention(self,actor,event_days,crop_days):
+        if (event_days is not None and not 1<=event_days<=36500) or not 1<=crop_days<=36500:
+            raise ValueError("Invalid retention")
+        with self.transaction() as cur:
+            self._require_admin(cur,actor)
+            cur.execute("UPDATE dbo.retention_settings SET event_days=?,crop_days=? WHERE id=1",event_days,crop_days)
+            cur.execute("UPDATE dbo.events SET crop_expires_at=DATEADD(day,?,occurred_at) WHERE crop_relative_path IS NOT NULL",crop_days)
+            self._audit(cur,actor,"RETENTION_UPDATE","settings")
+
+    def purge_retention(self,remove_crop,batch=200):
+        """Internal maintenance, bounded. Files deleted first so failed DB commit can retry safely."""
+        with self.transaction() as cur:
+            rows=self._records(cur.execute("""SELECT TOP (?) e.id,e.crop_relative_path FROM dbo.events e WITH (UPDLOCK,ROWLOCK)
+              CROSS JOIN dbo.retention_settings r WHERE r.id=1 AND e.crop_relative_path IS NOT NULL
+              AND (e.crop_expires_at<=SYSDATETIMEOFFSET() OR
+                (r.event_days IS NOT NULL AND e.occurred_at<DATEADD(day,-r.event_days,SYSDATETIMEOFFSET())))
+              ORDER BY e.id""",max(1,min(batch,500))))
+            for row in rows:
+                remove_crop(row["crop_relative_path"])
+                cur.execute("UPDATE dbo.events SET crop_relative_path=NULL,crop_status='EXPIRED' WHERE id=?",row["id"])
+            cur.execute("""DELETE TOP (?) e FROM dbo.events e CROSS JOIN dbo.retention_settings r
+                WHERE r.id=1 AND r.event_days IS NOT NULL AND e.occurred_at<DATEADD(day,-r.event_days,SYSDATETIMEOFFSET())
+                AND e.crop_relative_path IS NULL""",max(1,min(batch,500)))
+            return {"crops":len(rows),"events":cur.rowcount}
