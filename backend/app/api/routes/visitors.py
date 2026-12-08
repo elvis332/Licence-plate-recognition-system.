@@ -17,6 +17,11 @@ def require_parking(session,b1):
     if b1 and session[3]!="ADMIN":
         raise HTTPException(403,"Administrator approval required for B1 parking")
 
+@router.get("/pending-count")
+def pending_count(session=Depends(require_operator)):
+    row=storage.one("SELECT COUNT(*) AS n FROM visitor_requests WHERE status='PENDING' AND expires_at>?",(v.stamp(v.now()),))
+    return {"pending":row["n"]}
+
 @router.get("")
 def dashboard(session=Depends(require_operator)):
     at=v.now()

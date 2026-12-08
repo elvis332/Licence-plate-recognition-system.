@@ -75,6 +75,7 @@ class CameraWorker:
     _db_write_ms: float | None = None
     last_analysis_monotonic: float | None = None
     started_monotonic: float = field(default_factory=lambda: time.monotonic())
+    permit_token: Callable | None = None
 
     def start(self):
         if self._threads:
@@ -229,6 +230,7 @@ class CameraWorker:
         last_seq, last_generation = -1, -1
         tracker = ObservationTracker()
         first_seen = {}
+        logged_permits = {}
         if os.getenv('LPR_CAPTURE_ONLY','false').strip().lower() in ('1','true','yes'):
             with self._lock:
                 self._ocr_outcome = 'CAPTURE_ONLY'
@@ -285,6 +287,28 @@ class CameraWorker:
                     else:
                         self._ocr_outcome = "WAITING_CONFIRMATION" if matches else "NO_PLATE"
             if valid and not error:
+                # An approved or revoked visit must be re-evaluated from new
+                # frames, rather than waiting for the old denied-event cooldown.
+                if self.permit_token:
+                    logged_permits={plate:token for plate,token in logged_permits.items() if plate in tracker.logged}
+                    for match in matches:
+                        if match.plate not in tracker.logged or match.plate not in logged_permits:
+                            continue
+                        try:
+                            changed=self.permit_token(match.plate)!=logged_permits[match.plate]
+                        except Exception:
+                            # No fresh authorization from a failed lookup.
+                            tracker.reset()
+                            first_seen.clear()
+                            with self._lock:
+                                self._ocr_error="EVENT_WRITE_FAILED"
+                            matches=[]
+                            break
+                        if changed:
+                            tracker.logged.pop(match.plate,None)
+                            tracker.previous.pop(match.plate,None)
+                            first_seen.pop(match.plate,None)
+                            logged_permits.pop(match.plate,None)
                 prior = dict(tracker.previous)
                 confirmed = tracker.observe(matches, received)
                 first_seen = {plate: first_seen.get(plate, received) if plate in prior and received-prior[plate][1]<=tracker.max_gap else received
@@ -300,11 +324,13 @@ class CameraWorker:
                         break
                     try:
                         write_start = time.monotonic()
-                        self.on_match(match.plate, self.camera["zone"],
+                        recorded=self.on_match(match.plate, self.camera["zone"],
                                       self.camera.get("direction", "UNSPECIFIED"),
                                       self.camera["id"], match.confidence, match.evidence_jpeg)
                         committed = time.monotonic()
                         tracker.mark_logged(match.plate, committed)
+                        if isinstance(recorded,dict):
+                            logged_permits[match.plate]=recorded.get('visitor_permit_id')
                         with self._lock:
                             if generation == self._generation:
                                 self._record_ms = round((committed - first_seen[match.plate]) * 1000, 1)
@@ -367,7 +393,8 @@ class CameraWorker:
 
 
 class CameraManager:
-    def __init__(self, recognizer: Recognizer, on_match: Callable[[str, str, str, int, float, bytes | None], None]):
+    def __init__(self, recognizer: Recognizer, on_match: Callable, permit_token=None):
+        self.permit_token=permit_token
         self.recognizer = recognizer
         self.on_match = on_match
         self.workers: dict[int, CameraWorker] = {}
@@ -386,7 +413,7 @@ class CameraManager:
                     )
                 self.workers.pop(ident, None)
             if camera and camera["enabled"]:
-                worker = CameraWorker(camera, self.recognizer, self.on_match)
+                worker = CameraWorker(camera, self.recognizer, self.on_match, permit_token=self.permit_token)
                 self.workers[ident] = worker
                 worker.start()
 

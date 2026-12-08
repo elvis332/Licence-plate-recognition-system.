@@ -272,3 +272,11 @@ def purge_old_events() -> int:
             evidence.remove(DB_PATH,row["crop_name"])
         cursor = conn.execute("DELETE FROM events WHERE occurred_at < ?", (cutoff,))
         return cursor.rowcount
+
+def visitor_permit_token(plate):
+    from . import visitors
+    with db() as conn:
+        if conn.execute("SELECT id FROM vehicles WHERE plate=?",(plate,)).fetchone():
+            return None
+        row=visitors.active_permit(conn,plate,visitors.now())
+        return row["id"] if row else None

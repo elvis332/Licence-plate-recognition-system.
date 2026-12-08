@@ -16,12 +16,12 @@ from .recognition_link import settings,MAX_IMAGE
 
 
 def record_plate(plate,zone,direction,camera_id,confidence,evidence_jpeg=None):
-    storage.log_event(plate,zone,confidence,camera_id,"CAMERA",direction,evidence_jpeg=evidence_jpeg)
+    return storage.log_event(plate,zone,confidence,camera_id,"CAMERA",direction,evidence_jpeg=evidence_jpeg)
 
 
 def make_app(recognizer=None,manager=None):
     engine=recognizer or Recognizer()
-    cameras=manager or CameraManager(engine,record_plate)
+    cameras=manager or CameraManager(engine,record_plate,storage.visitor_permit_token)
 
     @asynccontextmanager
     async def lifespan(app):

@@ -44,6 +44,7 @@ export default function App(){
   const [busy,setBusy]=useState(false)
   const [tick]=useState(0)
   const [eventFeedError,setEventFeedError]=useState(false)
+  const [pendingVisitors,setPendingVisitors]=useState(null)
   const [imageZone,setImageZone]=useState('B1')
   const [file,setFile]=useState(null)
   const [ocrResult,setOcrResult]=useState(null)
@@ -100,6 +101,18 @@ export default function App(){
     return()=>{active=false;clearTimeout(timer);controller?.abort()}
   },[session,page])
 
+  useEffect(()=>{
+    if(!session||!['ADMIN','OPERATOR'].includes(session.role)){setPendingVisitors(null);return}
+    let active=true,timer,controller
+    async function refresh(){
+      controller=new AbortController()
+      try{const r=await request('visitors/pending-count',{signal:controller.signal,timeoutMs:4000});if(active)setPendingVisitors(r.pending)}
+      catch{if(active)setPendingVisitors(null)}
+      finally{if(active)timer=setTimeout(refresh,3000)}
+    }
+    refresh()
+    return()=>{active=false;clearTimeout(timer);controller?.abort()}
+  },[session])
   const authorized=useMemo(()=>data.vehicles.filter(v=>v.active),[data.vehicles])
   const filteredVehicles=useMemo(()=>data.vehicles.filter(v=>[v.plate,v.owner].some(x=>String(x||'').toLowerCase().includes(search.toLowerCase()))),[data.vehicles,search])
   const liveCameras=data.cameras.filter(c=>['LIVE','VIDEO_ONLY'].includes(c.status)).length
@@ -165,7 +178,7 @@ export default function App(){
       <div className="sidebar-brand"><Brand lang={lang}/></div>
       <div className="sidebar-site"><span className="site-icon"><Building2 size={19}/></span><div><strong>{t('site',lang)}</strong><small>{t('siteDesc',lang)}</small></div><ChevronDown size={15}/></div>
       <p className="nav-label">{t('workspace',lang)}</p>
-      <nav aria-label={t('nav',lang)}>{navItems.filter(([key])=>(!['accounts','gatePolicy'].includes(key)||canManage)&&(key!=='visitors'||canOperate)).map(([key,Icon,label])=><button key={key} aria-current={page===key?'page':undefined} className={'nav-link '+(page===key?'active':'')} onClick={()=>navigate(key)}><Icon size={19} strokeWidth={page===key?2.3:1.8}/><span>{t(label,lang)}</span>{page===key&&<span className="nav-selected"/>}</button>)}</nav>
+      <nav aria-label={t('nav',lang)}>{navItems.filter(([key])=>(!['accounts','gatePolicy'].includes(key)||canManage)&&(key!=='visitors'||canOperate)).map(([key,Icon,label])=><button key={key} aria-current={page===key?'page':undefined} className={'nav-link '+(page===key?'active':'')} onClick={()=>navigate(key)}><Icon size={19} strokeWidth={page===key?2.3:1.8}/><span>{t(label,lang)}</span>{key==='visitors'&&pendingVisitors>0&&<Tag tone="warn">{pendingVisitors}</Tag>}{page===key&&<span className="nav-selected"/>}</button>)}</nav>
       <div className="sidebar-spacer"/>
       <div className="sidebar-safety"><div className="safety-head"><ShieldCheck size={17}/>{t('mode',lang)}</div><p>{t('gatesOff',lang)}</p><span className="safety-code"><span className="led orange"/> {t('noHardware',lang)}</span></div>
       <div className="sidebar-bottom"><span>FACILITY SYSTEMS <b> / 03</b></span><span>v4.0 pilot</span></div>

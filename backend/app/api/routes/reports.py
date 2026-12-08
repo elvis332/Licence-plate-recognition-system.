@@ -17,7 +17,7 @@ def event_filters(
     plate: str = Query("",max_length=16),
     zone: Literal["B1","FRONT"] | None = None,
     direction: Literal["ENTRY","EXIT","UNSPECIFIED"] | None = None,
-    decision: Literal["AUTHORIZED","DENIED"] | None = None,
+    decision: Literal["AUTHORIZED","DENIED","UNVERIFIED"] | None = None,
     source_kind: Literal["CAMERA","TEST"] | None = None,
     start: date | None = None, end: date | None = None,
 ):

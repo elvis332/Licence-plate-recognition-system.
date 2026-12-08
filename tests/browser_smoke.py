@@ -90,6 +90,21 @@ for name,role in [('testadmin','ADMIN'),('testoperator','OPERATOR'),('testviewer
                                 expect(button.first).to_be_focused()
                         if title=="Access Events":
                             expect(page.get_by_role("button",name="Export Excel",exact=True)).to_have_count(0 if role=="viewer" else 1)
+                    visitor_nav=nav.get_by_role("button",name="Visitors & reception",exact=True)
+                    if role=="viewer":
+                        expect(visitor_nav).to_have_count(0)
+                    else:
+                        visitor_nav.click()
+                        expect(page.get_by_role("heading",name="Intercom / unexpected visitor")).to_be_visible()
+                        plate_input=page.locator("form").filter(has=page.get_by_role("button",name="Create reception request"))
+                        plate_input.get_by_label("License plate").fill("ABC1234" if role=="admin" else "DEF1234")
+                        plate_input.get_by_role("button",name="Create reception request").click()
+                        expect(page.get_by_role("button",name="Review",exact=True).first).to_be_visible()
+                        page.get_by_role("button",name="Review",exact=True).first.click()
+                        review=page.locator("form").filter(has=page.get_by_role("button",name="Approve permission"))
+                        review.get_by_label("Host / department").fill("Reception")
+                        review.get_by_role("button",name="Approve permission").click()
+                        expect(page.get_by_role("button",name="Cancel review")).to_have_count(0)
                     accounts=nav.get_by_role("button",name="Accounts & audit",exact=True)
                     if role=="admin":
                         accounts.click()

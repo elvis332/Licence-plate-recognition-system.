@@ -14,9 +14,9 @@ recognizer = RemoteRecognizer() if _mode == "service" else ProcessRecognizer() i
 
 
 def record_plate(plate: str, zone: str, direction: str, camera_id: int, confidence: float, evidence_jpeg: bytes | None = None) -> None:
-    storage.log_event(plate, zone, confidence, camera_id, "CAMERA", direction, evidence_jpeg=evidence_jpeg)
+    return storage.log_event(plate, zone, confidence, camera_id, "CAMERA", direction, evidence_jpeg=evidence_jpeg)
 
 
-cameras = RemoteCameras() if _mode == "service" else CameraManager(recognizer, record_plate)
+cameras = RemoteCameras() if _mode == "service" else CameraManager(recognizer, record_plate, storage.visitor_permit_token)
 
 
